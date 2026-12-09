@@ -24,7 +24,7 @@ export type OutlineEditTarget =
   | { type: 'volume'; outlineId: string; volumeId: string; initialJson: Record<string, unknown> | null; title: string; volumeIdx?: number }
   | { type: 'chapter'; chapterId: string; initialJson: Record<string, unknown> | null; title: string }
 
-function targetKey(t: OutlineEditTarget): string {
+export function targetKey(t: OutlineEditTarget): string {
   if (t.type === 'chapter') return `chapter:${t.chapterId}`
   return `${t.type}:${t.outlineId}`
 }

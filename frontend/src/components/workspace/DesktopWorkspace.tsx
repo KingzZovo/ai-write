@@ -26,7 +26,7 @@ import { WorkspaceLayout } from '@/components/workspace/WorkspaceLayout'
 import { SettingsExtractionStatus, useSettingsExtraction } from '@/components/workspace/SettingsExtractionStatus'
 import { OutlineTree } from '@/components/outline/OutlineTree'
 import { VolumeOutlineBlock } from '@/components/outline/VolumeOutlineBlock'
-import { OutlineEditor, type OutlineEditTarget } from '@/components/outline/OutlineEditor'
+import { OutlineEditor, targetKey, type OutlineEditTarget } from '@/components/outline/OutlineEditor'
 import { GeneratePanel, getSelectedStyleId } from '@/components/panels/GeneratePanel'
 import { RewriteMenu } from '@/components/editor/RewriteMenu'
 import { applyRewriteCandidate } from '@/components/editor/rewriteApplication'
@@ -967,13 +967,7 @@ export default function DesktopWorkspace() {
                   selectChapter(null)
                   setActiveView('editor')
                 }}
-                selectedOutlineKey={
-                  outlineEditorTarget
-                    ? (outlineEditorTarget.type === 'chapter'
-                        ? `chapter:${outlineEditorTarget.chapterId}`
-                        : `${outlineEditorTarget.type}:${outlineEditorTarget.outlineId}`)
-                    : null
-                }
+                selectedOutlineKey={outlineEditorTarget ? targetKey(outlineEditorTarget) : null}
                 onChanged={() => {
                   if (currentProject) loadProjectData(currentProject.id)
                 }}
