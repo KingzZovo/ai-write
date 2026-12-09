@@ -39,7 +39,7 @@ import { TaskQueuePanel } from '@/components/workspace/TaskQueuePanel'
 import { useAsyncTaskQueue } from '@/components/workspace/useAsyncTaskQueue'
 import { GenerationSubmissionNotice } from '@/components/workspace/GenerationSubmissionNotice'
 import { isTerminal } from '@/components/workspace/asyncTaskQueue'
-import { selectVolumeOutlines } from '@/lib/volumeOutlineSelection'
+import { bookOutlineView, chooseLoadedView, indexVolumeOutlines } from '@/lib/projectOutlineState'
 
 // Lazy load heavy panels — only loaded when their workbench tab/drawer is opened
 const AuthorVolumeOutlineEditor = dynamic(() => import('@/components/outline/VolumeOutlineEditor').then(m => m.VolumeOutlineEditor), { ssr: false })
@@ -311,47 +311,26 @@ export default function DesktopWorkspace() {
         const normChs = chs.map((c) => normalizeChapter(c as unknown as Record<string, unknown>))
         setChapters(normChs)
         const bookOutline = selectBookOutline(outlines)
-        if (bookOutline) {
-          const cj = bookOutline.content_json as Record<string, unknown> | null
-          const raw = outlineText(cj || {})
-          setOutlinePreview(raw)
-          setConfirmedOutlineId(bookOutline.is_confirmed ? bookOutline.id : null)
-          setBookOutlineData(cj)  // PR-OL14
-          setBookOutlineId(bookOutline.id)  // PR-OUTLINE-CENTER-EDIT
-          const plan = Array.isArray(cj?.volume_plan) ? cj.volume_plan as NonNullable<typeof volumePlan> : []
-          setVolumePlan(plan)
-          setVolumeCountInput(plan.length ? String(plan.length) : '')
-        } else {
-          setOutlinePreview('')
-          setConfirmedOutlineId(null)
-          setBookOutlineData(null)  // PR-OL14
-          setBookOutlineId(null)  // PR-OUTLINE-CENTER-EDIT
+        const book = bookOutlineView(bookOutline)
+        setOutlinePreview(book.preview)
+        setConfirmedOutlineId(book.confirmedId)
+        setBookOutlineData(book.data)  // PR-OL14
+        setBookOutlineId(book.id)  // PR-OUTLINE-CENTER-EDIT
+        if (book.volumePlan) {
+          setVolumePlan(book.volumePlan.items)
+          setVolumeCountInput(book.volumePlan.countInput)
         }
 
         // Resolve the saved volume identity before indexing its current label.
-        const volOutlineMap: Record<number, Record<string, unknown>> = {}
-        const volOutlineIdMap: Record<number, string> = {}
-        const selected = selectVolumeOutlines(outlines, vols)
-        for (const volume of vols) {
-          const outline = selected[volume.id]
-          if (!outline) continue
-          volOutlineMap[volume.volume_idx] = outline.content_json
-          volOutlineIdMap[volume.volume_idx] = outline.id
-        }
-        setVolumeOutlines(volOutlineMap)
-        setVolumeOutlineIds(volOutlineIdMap)  // PR-OUTLINE-CENTER-EDIT
+        const volumeIndex = indexVolumeOutlines(outlines, vols)
+        setVolumeOutlines(volumeIndex.contents)
+        setVolumeOutlineIds(volumeIndex.ids)  // PR-OUTLINE-CENTER-EDIT
 
         // Route to appropriate view
         if (!chooseView) return
-        if (normalized.length > 0) {
-          setActiveView('editor')
-        } else if (bookOutline) {
-          setActiveView('wizard')
-          setWizardStep(bookOutline.is_confirmed ? 2 : 1)
-        } else {
-          setActiveView('wizard')
-          setWizardStep(1)
-        }
+        const next = chooseLoadedView(normalized.length, bookOutline)
+        setActiveView(next.view)
+        if (next.view === 'wizard') setWizardStep(next.step)
       } catch (err) {
         if (active()) setBookError('作品目录或卷纲读取失败，请重新核对保存稿。')
       }
