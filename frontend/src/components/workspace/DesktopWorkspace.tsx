@@ -73,7 +73,7 @@ import { ChapterSummaryEditor } from '@/components/workspace/ChapterSummaryEdito
 import { ChapterTargetWordsEditor } from '@/components/workspace/ChapterTargetWordsEditor'
 import { VolumeOutlineCard } from '@/components/workspace/VolumeOutlineCard'
 import { StatusPill, WorkbenchMetric, WorkbenchTabButton, WorkbenchCard, DrawerLinkButton } from '@/components/workspace/WorkbenchWidgets'
-import { describeDraftGate, describeOutlineReadiness, summarizeChapters } from '@/lib/workspaceStatus'
+import { describeDraftGate, describeOutlineReadiness, readinessFor, summarizeChapters } from '@/lib/workspaceStatus'
 import { resolveOutlineView } from '@/lib/outlineViewTarget'
 
 // ----------------------------------------------------------------
@@ -640,7 +640,7 @@ export default function DesktopWorkspace() {
       setGenerationError('请先保存或核对编辑区稿件，再开始生成。')
       return
     }
-    if (!outlineReadiness?.ready || outlineReadiness.project_id !== currentProject.id || outlineReadiness.chapter_id !== selectedChapterId) {
+    if (!readinessFor(outlineReadiness, currentProject.id, selectedChapterId)?.ready) {
       setGenerationError('请先核对当前章节的大纲链路。')
       return
     }
@@ -700,7 +700,7 @@ export default function DesktopWorkspace() {
   )
   const handleBackgroundGenerate = useCallback(async () => {
     if (!selectedChapterId || !currentProject || isGenerating || submissionPending || !draftSession?.canGenerate() ||
-      !outlineReadiness?.ready || outlineReadiness.chapter_id !== selectedChapterId || outlineReadiness.project_id !== currentProject.id) return
+      !readinessFor(outlineReadiness, currentProject.id, selectedChapterId)?.ready) return
     const projectId = currentProject.id, chapterId = selectedChapterId
     const genOpts = getChapterGenOptions(selectedChapterId)
     try {
@@ -831,7 +831,7 @@ export default function DesktopWorkspace() {
     volume: '当前卷大纲',
     chapter: '本章大纲',
   }
-  const currentReadiness = outlineReadiness?.chapter_id === selectedChapterId && outlineReadiness?.project_id === currentProject?.id ? outlineReadiness : null
+  const currentReadiness = readinessFor(outlineReadiness, currentProject?.id, selectedChapterId)
   const outlineMissingLayers = currentReadiness?.missing_layers || []
   const canGenerateChapterProse = Boolean(currentReadiness?.ready && draftSession?.canGenerate())
   // PR-WS-OVERWRITE-GUARD: >50 non-whitespace-trimmed chars counts as real

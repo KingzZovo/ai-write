@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   describeDraftGate,
   describeOutlineReadiness,
+  readinessFor,
   summarizeChapters,
   type OutlineReadinessTextInput,
 } from '@/lib/workspaceStatus'
@@ -120,5 +121,35 @@ describe('describeDraftGate', () => {
   it('无待复核但大纲不齐时为琥珀色', () => {
     expect(describeDraftGate({ hasSelectedChapter: true, reviewChapters: 0, canonReady: false }))
       .toEqual({ tone: 'amber', text: '大纲链路未齐' })
+  })
+})
+
+describe('readinessFor', () => {
+  const report = { project_id: 'p1', chapter_id: 'c1', ready: true }
+
+  it('项目和章节都匹配时原样返回同一个报告对象', () => {
+    expect(readinessFor(report, 'p1', 'c1')).toBe(report)
+  })
+
+  it('项目不同时视为不存在', () => {
+    expect(readinessFor(report, 'p2', 'c1')).toBeNull()
+  })
+
+  it('章节不同(切章后的旧报告)时视为不存在', () => {
+    expect(readinessFor(report, 'p1', 'c2')).toBeNull()
+  })
+
+  it('没有报告时返回 null', () => {
+    expect(readinessFor(null, 'p1', 'c1')).toBeNull()
+  })
+
+  it('当前项目尚未加载(undefined)时不会误匹配', () => {
+    expect(readinessFor(report, undefined, 'c1')).toBeNull()
+  })
+
+  it('没选章节(null)时只匹配 chapter_id 为 null 的报告', () => {
+    const projectLevel = { project_id: 'p1', chapter_id: null, ready: true }
+    expect(readinessFor(projectLevel, 'p1', null)).toBe(projectLevel)
+    expect(readinessFor(report, 'p1', null)).toBeNull()
   })
 })

@@ -53,3 +53,12 @@ export function describeDraftGate(input: {
   if (input.canonReady) return { tone: 'green', text: '可进入正式生成' }
   return { tone: 'amber', text: '大纲链路未齐' }
 }
+
+// 就绪报告只对读取它时的那个项目和那一章有效;切章或切项目后,旧报告必须当作不存在。
+export function readinessFor<T extends { project_id: string; chapter_id?: string | null }>(
+  report: T | null,
+  projectId: string | undefined,
+  chapterId: string | null,
+): T | null {
+  return report && report.project_id === projectId && report.chapter_id === chapterId ? report : null
+}
