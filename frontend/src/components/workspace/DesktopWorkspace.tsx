@@ -37,6 +37,7 @@ import { ChapterGeneration, createChapterGeneration } from '@/components/editor/
 import { TaskQueuePanel } from '@/components/workspace/TaskQueuePanel'
 import { useAsyncTaskQueue } from '@/components/workspace/useAsyncTaskQueue'
 import { WorkspaceSidebar } from '@/components/workspace/WorkspaceSidebar'
+import { WritingHubHeader } from '@/components/workspace/WritingHubHeader'
 import { isTerminal } from '@/components/workspace/asyncTaskQueue'
 import { bookOutlineView, chooseLoadedView, indexVolumeOutlines } from '@/lib/projectOutlineState'
 
@@ -962,30 +963,17 @@ export default function DesktopWorkspace() {
       editor={
         <div className="h-full flex flex-col">
           {currentProject && (
-            <div className="border-b border-gray-200 bg-white px-6 py-3">
-              <div className="flex items-start justify-between gap-4">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <PenLine className="h-4 w-4 text-gray-500" />
-                    <h1 className="truncate text-base font-semibold text-gray-950">写作中枢</h1>
-                    <StatusPill tone={draftGateTone}>草稿闸门：{draftGateText}</StatusPill>
-                  </div>
-                  <p className="mt-1 truncate text-xs text-gray-500">
-                    {currentChapter
-                      ? `${currentChapterVolume?.title || '未分卷'} / ${currentChapter.title}`
-                      : bookOutlineData
-                        ? '全书大纲、分卷大纲和章节细纲已接入目录，可从左侧打开。'
-                        : '先建立全书大纲，再拆分分卷和章节细纲。'}
-                  </p>
-                </div>
-                <div className="grid w-[420px] grid-cols-4 gap-2">
-                  <WorkbenchMetric label="总字数" value={`${(totalWords / 1000).toFixed(1)}k`} hint="正式正文" />
-                  <WorkbenchMetric label="完成" value={completedChapters} hint={`${chapters.length} 章`} />
-                  <WorkbenchMetric label="记忆层" value={totalMemoryLayers} hint="大纲/细纲" />
-                  <WorkbenchMetric label="待处理" value={reviewChapters + draftChapters} hint="草稿/复核" />
-                </div>
-              </div>
-            </div>
+            <WritingHubHeader
+              gateTone={draftGateTone}
+              gateText={draftGateText}
+              chapterLabel={currentChapter ? `${currentChapterVolume?.title || '未分卷'} / ${currentChapter.title}` : null}
+              hasBookOutline={Boolean(bookOutlineData)}
+              totalWords={totalWords}
+              completedChapters={completedChapters}
+              chapterCount={chapters.length}
+              memoryLayers={totalMemoryLayers}
+              pendingChapters={reviewChapters + draftChapters}
+            />
           )}
           {confirmedOutlineId && confirmedOutlineId === bookOutlineId && (
             <SettingsExtractionStatus state={settingsExtraction} onStart={() => { void startSettingsExtraction() }} />
