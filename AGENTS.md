@@ -179,7 +179,13 @@ setsid nohup /root/ai-write/.venv/bin/celery -A app.tasks:celery_app beat --logl
   `PIPELINE_TEST_DATABASE_URL=postgresql+asyncpg://postgres:postgres@127.0.0.1:55432/aiwrite_pipeline_test`
   逐文件跑,并把 `REDIS_URL` / `QDRANT_PORT` / `NEO4J_URI` 指到无监听端口,免得误连真实服务。
   判定以 pytest 摘要行(`N passed`)为准,不要看管道末尾命令的退出码。
-  `test_pipeline_processes`、`test_entity_projection` 另需 Redis/Neo4j/Qdrant,未在隔离库上验证过。
+  `test_pipeline_processes` 另需一次性 Redis(`PIPELINE_TEST_REDIS_URL`,非 6379 的本机端口),子进程 env 已固定关闭认知等待,实测 4 passed。
+- **依赖 Neo4j 的测试**(`test_entity_projection` / `test_chapter_entity_graph` / `test_location_projection_guard`):
+  守卫把 URI 写死为 `bolt://127.0.0.1:57687`、认证默认 `neo4j:aiwrite_test_only`,而 57687 正是在用的 eval Neo4j ——
+  **不要拿它跑**,这些用例会写图。做法:起一次性 Neo4j 容器(认证 `neo4j/aiwrite_test_only`,端口选一个空闲且不在
+  临时端口区间内的),用 `git archive HEAD` 导出临时副本,**只在副本里**把守卫端口改成一次性端口,
+  在副本里跑这三个文件(实测 30 passed),跑完 `docker rm -f` 容器并按字面路径删副本。仓库本身不动。
+  这三个文件在默认环境下被 `--offline` 或缺 Neo4j 跳过,"全量离线全绿"不覆盖它们。
 - **`runtime_db` 夹具的陷阱**:它只在随机 schema 里建 8 张表(Project/Volume/Chapter/Outline/ChapterCognition/
   PipelineRun/PipelineChapterStatus/GenerationTask),`search_path` 也只指向该 schema,**public 里的表一律看不到**。
   被测代码一旦多碰一张表(如 `foreshadow_review_jobs`、`usage_quotas`),夹具必须自己补建,
@@ -252,11 +258,18 @@ psql ... -c "select v.volume_idx,count(*),min(ch.word_count),max(ch.word_count) 
 - 日志轮转:`/etc/logrotate.d/aiwrite`(源文件 `backend/scripts/ops/logrotate-aiwrite.conf`)管 5 个 celery 日志和
   `/tmp/aiwrite_api.log`。`copytruncate` 要求写入方以追加模式打开:**只有经 `restart_services.sh` 启动的进程才满足**,
   手工用 `>` 起的进程不要加进配置(核对:`/proc/<pid>/fdinfo/1` 的 flags 含 `02000`)。
-- 2026-12-09 已用 `restart_services.sh --with-api` 重启 API 与 celery,代码对齐当时的 HEAD;
-  六个日志的 flags 均为 `0102001`。
+- 2026-12-09 18:44 已用 `restart_services.sh --with-api` 重启 API 与 celery,代码含 `c819908`(角色状态清理修复);
+  六个日志的 flags 均为 `0102001`。重启时旧 recovery 子进程被 SIGTERM,日志里会有一条
+  `WorkerLostError`,属于停机残留,不是新错误(判断方法:看时间戳是否早于新进程启动时间)。
 - 12-09 查明的遗留:原项目 `generation_tasks` 里有 5 条 `running/evaluating/polishing` 僵尸行(空闲 12~15 天),
   `execution_version=0`、无 `execution_id`、无心跳——是执行契约出现前的旧行,而 `recovery_due` 只认
   `execution_version == 1` 且有 `execution_id`,所以永远不会被回收。属数据遗留,不是回收逻辑缺陷;未清理。
+- 12-09 查明的日志噪音:beat 的 `cognition.cleanup_deleted_projects` 每小时给 Qdrant 里每个项目派一个
+  `cognition.cleanup_project_indexes`,实测每小时 19 条失败 / 2 条成功(`RequiredContextUnavailable('character_cognition_not_ready')`)。
+  失败项目正是认知台账有缺口的活项目(Qdrant 里 21 个项目、20 个有缺口,只有《白蜡树》为 0,多是测试夹具项目和重生成项目)。
+  这是**有意的失败即停**:`load_index_snapshot` 经 `load_ledger` 要求全书台账就绪,`tests/test_cognition_index_cleanup.py`
+  断言台账缺失/pending 时必须抛异常且不删任何向量点,避免把"缺记录"误判成"该清理"。不是缺陷,不要为了消噪音去捕获它;
+  缺口补齐后自然消失。
 
 ---
 
