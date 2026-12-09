@@ -67,7 +67,7 @@ import { apiFetch, apiSSE } from '@/lib/api'
 import { runVolumeWizard, volumeOutline } from '@/lib/volumeWizard'
 import { generateSavedBook, outlineText, selectBookOutline } from '@/lib/bookOutline'
 import { getChapterGenOptions } from '@/lib/chapterGenOptions'
-import { detectVolumeCount } from '@/lib/volumeCount'
+import { detectVolumeCount, resolveVolumeCount } from '@/lib/volumeCount'
 import { GenerationProgressStrip } from '@/components/workspace/GenerationProgressStrip'
 import { ChapterSummaryEditor } from '@/components/workspace/ChapterSummaryEditor'
 import { ChapterTargetWordsEditor } from '@/components/workspace/ChapterTargetWordsEditor'
@@ -570,29 +570,19 @@ export default function DesktopWorkspace() {
       setWizardProgress('找不到已确认的全书大纲，请返回第一步重新生成。')
       return
     }
-    const trimmed = volumeCountInput.trim()
-    let count: number
-    if (trimmed) {
-      const parsed = Number(trimmed)
-      if (!Number.isInteger(parsed) || parsed < 1) {
-        setWizardProgress('卷数必须是大于 0 的整数。')
-        return
-      }
-      count = parsed
-    } else {
-      const detected = volumePlan?.length || detectVolumeCount(outlinePreview)
-      if (detected < 1) {
-        setWizardProgress('未能识别分卷计划，请填写总卷数。')
-        return
-      }
-      count = detected
-      setWizardProgress(`已从大纲识别 ${count} 卷，开始生成...`)
+    const resolution = resolveVolumeCount({
+      typed: volumeCountInput,
+      planLength: volumePlan?.length,
+      outlineText: outlinePreview,
+    })
+    if (!resolution.ok) {
+      setWizardProgress(resolution.message)
+      return
     }
+    const { count } = resolution
 
     setIsGenerating(true)
-    if (trimmed) {
-      setWizardProgress(`准备生成 ${count} 卷大纲...`)
-    }
+    setWizardProgress(resolution.progress)
     setVolumeOutlines({})
 
     try {

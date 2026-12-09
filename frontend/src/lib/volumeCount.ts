@@ -44,3 +44,24 @@ export function detectVolumeCount(text: string): number {
   if (indices.size === 0 && extras === 0) return 0
   return indices.size + extras
 }
+
+export type VolumeCountResolution =
+  | { ok: true; count: number; progress: string }
+  | { ok: false; message: string }
+
+// 向导第二步的"总卷数"取值:作者手填优先;留空时取结构化分卷计划的长度,再退到从书纲文本推断。
+export function resolveVolumeCount(input: {
+  typed: string
+  planLength: number | undefined
+  outlineText: string
+}): VolumeCountResolution {
+  const trimmed = input.typed.trim()
+  if (trimmed) {
+    const parsed = Number(trimmed)
+    if (!Number.isInteger(parsed) || parsed < 1) return { ok: false, message: '卷数必须是大于 0 的整数。' }
+    return { ok: true, count: parsed, progress: `准备生成 ${parsed} 卷大纲...` }
+  }
+  const detected = input.planLength || detectVolumeCount(input.outlineText)
+  if (detected < 1) return { ok: false, message: '未能识别分卷计划，请填写总卷数。' }
+  return { ok: true, count: detected, progress: `已从大纲识别 ${detected} 卷，开始生成...` }
+}
