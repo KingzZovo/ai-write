@@ -73,6 +73,7 @@ import { ChapterSummaryEditor } from '@/components/workspace/ChapterSummaryEdito
 import { ChapterTargetWordsEditor } from '@/components/workspace/ChapterTargetWordsEditor'
 import { VolumeOutlineCard } from '@/components/workspace/VolumeOutlineCard'
 import { StatusPill, WorkbenchMetric, WorkbenchTabButton, WorkbenchCard, DrawerLinkButton } from '@/components/workspace/WorkbenchWidgets'
+import { describeDraftGate, describeOutlineReadiness, summarizeChapters } from '@/lib/workspaceStatus'
 
 // ----------------------------------------------------------------
 // Types for API responses
@@ -915,23 +916,22 @@ export default function DesktopWorkspace() {
   // prose (ignores whitespace stubs); below that, one-click generation stays.
   const chapterContentChars = editorContent.trim().length
   const chapterHasContent = Boolean(selectedChapterId && chapterContentChars > 50)
-  const outlineReadinessText = !selectedChapterId
-    ? '先选中一章，再看这章的链路状态。'
-    : outlineReadinessLoading
-      ? '正在检查大纲链路...'
-      : currentReadiness?.ready
-        ? !draftSession?.canGenerate() ? '链路完整，请先保存或核对当前稿件。' : chapterHasContent
-          ? `本章已有正文（${chapterContentChars.toLocaleString()} 字）。大纲链路完整，可在下方重新生成（将覆盖当前内容）。`
-          : '链路完整，可生成正文。'
-        : currentReadiness?.block_message || '大纲链路未完成。'
-  const completedChapters = chapters.filter((c) => c.status === 'completed').length
-  const reviewChapters = chapters.filter((c) => c.status === 'needs_review').length
-  const draftChapters = chapters.filter((c) => c.status === 'draft').length
-  const totalWords = chapters.reduce(
-    (sum, chapter) => sum + Number(chapter.word_count ?? chapter.wordCount ?? 0),
-    0,
-  )
-  const chaptersWithOutlines = chapters.filter((c) => Boolean(c.outline_json)).length
+  const outlineReadinessText = describeOutlineReadiness({
+    hasSelectedChapter: Boolean(selectedChapterId),
+    loading: outlineReadinessLoading,
+    ready: Boolean(currentReadiness?.ready),
+    draftCanGenerate: Boolean(draftSession?.canGenerate()),
+    hasContent: chapterHasContent,
+    contentChars: chapterContentChars,
+    blockMessage: currentReadiness?.block_message,
+  })
+  const {
+    completed: completedChapters,
+    review: reviewChapters,
+    draft: draftChapters,
+    totalWords,
+    withOutlines: chaptersWithOutlines,
+  } = summarizeChapters(chapters)
   const volumeOutlineCount = Object.keys(volumeOutlines).length
   const totalMemoryLayers =
     (bookOutlineData ? 1 : 0) + volumeOutlineCount + chaptersWithOutlines
@@ -945,15 +945,11 @@ export default function DesktopWorkspace() {
     typeof currentVolumeIdx === 'number' ? volumeOutlines[currentVolumeIdx] : null
   const currentChapterOutline = currentChapter?.outline_json ?? null
   const canonReady = Boolean(bookOutlineData && currentVolumeOutline && currentChapterOutline)
-  const draftGateTone =
-    !selectedChapterId ? 'gray' : reviewChapters > 0 ? 'red' : canonReady ? 'green' : 'amber'
-  const draftGateText = !selectedChapterId
-    ? '未选章节'
-    : reviewChapters > 0
-      ? `${reviewChapters} 章需复核`
-      : canonReady
-        ? '可进入正式生成'
-        : '大纲链路未齐'
+  const { tone: draftGateTone, text: draftGateText } = describeDraftGate({
+    hasSelectedChapter: Boolean(selectedChapterId),
+    reviewChapters,
+    canonReady,
+  })
 
   // ================================================================
   // RENDER
