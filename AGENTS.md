@@ -247,6 +247,13 @@ psql ... -c "select v.volume_idx,count(*),min(ch.word_count),max(ch.word_count) 
   `/tmp/eval-compose.yml` 启动。2026-12-08 08:06 被宿主机 OOM 杀掉后停了 27 小时,期间 recovery 队列
   每分钟报 `ServiceUnavailable`;2026-12-09 已 `docker start` 拉起并设 `restart=unless-stopped`。
   再次停机时直接 `docker start aiwrite-eval-neo4j-1`,57687 恢复后 recovery 队列自愈,无需重启 celery。
+- 备份:`bash scripts/backup.sh`(PG + Qdrant 全部集合 + Redis,约 350MB;**Neo4j 未装 APOC,不在备份内**,
+  MANIFEST 里有标注)。beat 的 `tasks.run_daily_backup` 已路由到 `recovery` 队列,不占写作 worker。
+- 日志轮转:`/etc/logrotate.d/aiwrite`(源文件 `backend/scripts/ops/logrotate-aiwrite.conf`)只管 5 个 celery 日志。
+  `copytruncate` 要求写入方以追加模式打开,所以 **`/tmp/aiwrite_api.log` 暂未纳入**(当前 API 进程用旧的 `>` 启动,
+  flags 无 `02000`)。API 经 `restart_services.sh --with-api` 重启并核对 `/proc/<pid>/fdinfo/1` 后,再把它加进配置。
+- 2026-12-09 17:14 已用 `restart_services.sh` 重启 celery(新代码生效);**API 未重启**,
+  其代码仍是 12-07 的版本,本轮改动都不在它的路径上。
 
 ---
 
