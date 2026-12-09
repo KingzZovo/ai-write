@@ -24,7 +24,6 @@ import {
 } from 'lucide-react'
 import { WorkspaceLayout } from '@/components/workspace/WorkspaceLayout'
 import { SettingsExtractionStatus, useSettingsExtraction } from '@/components/workspace/SettingsExtractionStatus'
-import { OutlineTree } from '@/components/outline/OutlineTree'
 import { VolumeOutlineBlock } from '@/components/outline/VolumeOutlineBlock'
 import { OutlineEditor, targetKey, type OutlineEditTarget } from '@/components/outline/OutlineEditor'
 import { GeneratePanel, getSelectedStyleId } from '@/components/panels/GeneratePanel'
@@ -37,7 +36,7 @@ import { ChapterGeneration, createChapterGeneration } from '@/components/editor/
 // PR-WS-QUEUE: background generation queue (任务队列)
 import { TaskQueuePanel } from '@/components/workspace/TaskQueuePanel'
 import { useAsyncTaskQueue } from '@/components/workspace/useAsyncTaskQueue'
-import { GenerationSubmissionNotice } from '@/components/workspace/GenerationSubmissionNotice'
+import { WorkspaceSidebar } from '@/components/workspace/WorkspaceSidebar'
 import { isTerminal } from '@/components/workspace/asyncTaskQueue'
 import { bookOutlineView, chooseLoadedView, indexVolumeOutlines } from '@/lib/projectOutlineState'
 
@@ -917,81 +916,48 @@ export default function DesktopWorkspace() {
     <WorkspaceLayout
       projectId={currentProject?.id}
       sidebar={
-        <div className="flex flex-col h-full">
-          {/* ---- Header: back to project list + current title ---- */}
-          <div className="p-4 border-b border-gray-200">
-            <button
-              onClick={() => router.push('/')}
-              className="flex items-center gap-1 text-xs text-gray-500 transition-colors duration-150 hover:text-gray-900 mb-2"
-            >
-              <span>←</span>
-              <span>返回项目列表</span>
-            </button>
-            <h2 className="text-lg font-semibold text-gray-900 truncate">
-              {currentProject?.title || 'AI Write'}
-            </h2>
-            <div className="mt-3 grid grid-cols-2 gap-2">
-              <WorkbenchMetric label="卷册" value={volumes.length} hint="分卷大纲" />
-              <WorkbenchMetric label="章节" value={chapters.length} hint={`${completedChapters} 完成`} />
-            </div>
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              <StatusPill tone={bookOutlineData ? 'green' : 'amber'}>全书大纲</StatusPill>
-              <StatusPill tone={volumeOutlineCount > 0 ? 'green' : 'amber'}>{volumeOutlineCount} 个分卷</StatusPill>
-              <StatusPill tone={chaptersWithOutlines > 0 ? 'green' : 'amber'}>{chaptersWithOutlines} 个细纲</StatusPill>
-            </div>
-            {currentProject && <div className="mt-3"><GenerationSubmissionNotice projectId={currentProject.id} /></div>}
-          </div>
-
-          {/* ---- Volume/Chapter tree ---- */}
-          <div className="flex-1 overflow-y-auto">
-            <div className="p-3">
-              <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">
-                卷 / 章节
-              </h3>
-              <OutlineTree
-                projectId={currentProject?.id || ''}
-                volumeOutlines={volumeOutlines}
-                bookOutline={bookOutlineData}
-                bookOutlineId={bookOutlineId}
-                volumeOutlineIds={volumeOutlineIds}
-                onEditVolume={(volumeId) => { if (currentProject) {
-                  setOutlineEditorTarget(null)
-                  setVolumeEditorEntry({ projectId: currentProject.id, volumeId })
-                  selectChapter(null)
-                  setActiveView('editor')
-                } }}
-                onSelectOutline={(target) => {
-                  // PR-OUTLINE-CENTER-EDIT: switch the centre editor to outline mode.
-                  setVolumeEditorEntry(null)
-                  setOutlineEditorTarget(target)
-                  selectChapter(null)
-                  setActiveView('editor')
-                }}
-                selectedOutlineKey={outlineEditorTarget ? targetKey(outlineEditorTarget) : null}
-                onChanged={() => {
-                  if (currentProject) loadProjectData(currentProject.id)
-                }}
-                onSelectChapter={(chapterId) => {
-                  // PR-OUTLINE-CENTER-EDIT: chapter wins over outline editor.
-                  setOutlineEditorTarget(null)
-                  setVolumeEditorEntry(null)
-                  selectChapter(chapterId)
-                  setActiveView('editor')
-                }}
-              />
-              {/* PR-WS-CHAPTER-MGMT: append a volume at the end */}
-              {currentProject && (
-                <button
-                  type="button"
-                  onClick={handleCreateVolume}
-                  className="mt-2 w-full rounded-md border border-dashed border-gray-300 px-3 py-1.5 text-xs text-gray-500 transition-colors duration-150 hover:border-gray-400 hover:bg-gray-50 hover:text-gray-700"
-                >
-                  + 新建分卷
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
+        <WorkspaceSidebar
+          projectId={currentProject?.id}
+          title={currentProject?.title}
+          volumeCount={volumes.length}
+          chapterCount={chapters.length}
+          completedChapters={completedChapters}
+          hasBookOutline={Boolean(bookOutlineData)}
+          volumeOutlineCount={volumeOutlineCount}
+          chaptersWithOutlines={chaptersWithOutlines}
+          onBack={() => router.push('/')}
+          onCreateVolume={handleCreateVolume}
+          tree={{
+            volumeOutlines,
+            bookOutline: bookOutlineData,
+            bookOutlineId,
+            volumeOutlineIds,
+            onEditVolume: (volumeId) => { if (currentProject) {
+              setOutlineEditorTarget(null)
+              setVolumeEditorEntry({ projectId: currentProject.id, volumeId })
+              selectChapter(null)
+              setActiveView('editor')
+            } },
+            onSelectOutline: (target) => {
+              // PR-OUTLINE-CENTER-EDIT: switch the centre editor to outline mode.
+              setVolumeEditorEntry(null)
+              setOutlineEditorTarget(target)
+              selectChapter(null)
+              setActiveView('editor')
+            },
+            selectedOutlineKey: outlineEditorTarget ? targetKey(outlineEditorTarget) : null,
+            onChanged: () => {
+              if (currentProject) loadProjectData(currentProject.id)
+            },
+            onSelectChapter: (chapterId) => {
+              // PR-OUTLINE-CENTER-EDIT: chapter wins over outline editor.
+              setOutlineEditorTarget(null)
+              setVolumeEditorEntry(null)
+              selectChapter(chapterId)
+              setActiveView('editor')
+            },
+          }}
+        />
       }
       editor={
         <div className="h-full flex flex-col">
