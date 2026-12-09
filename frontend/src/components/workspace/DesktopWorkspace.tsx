@@ -25,7 +25,7 @@ import { useAsyncTaskQueue } from '@/components/workspace/useAsyncTaskQueue'
 import { WorkspaceSidebar } from '@/components/workspace/WorkspaceSidebar'
 import { WritingHubHeader } from '@/components/workspace/WritingHubHeader'
 import { isTerminal } from '@/components/workspace/asyncTaskQueue'
-import { bookOutlineView, chooseLoadedView, indexVolumeOutlines } from '@/lib/projectOutlineState'
+import { bookOutlineView, chooseLoadedView, indexVolumeOutlines, type VolumePlanItem } from '@/lib/projectOutlineState'
 
 // Lazy load heavy panels — only loaded when their workbench tab/drawer is opened
 const AuthorVolumeOutlineEditor = dynamic(() => import('@/components/outline/VolumeOutlineEditor').then(m => m.VolumeOutlineEditor), { ssr: false })
@@ -47,7 +47,7 @@ import { apiFetch, apiSSE } from '@/lib/api'
 import { runVolumeWizard, volumeOutline } from '@/lib/volumeWizard'
 import { generateSavedBook, outlineText, selectBookOutline } from '@/lib/bookOutline'
 import { getChapterGenOptions } from '@/lib/chapterGenOptions'
-import { detectVolumeCount, resolveVolumeCount } from '@/lib/volumeCount'
+import { resolveVolumeCount } from '@/lib/volumeCount'
 import { GenerationProgressStrip } from '@/components/workspace/GenerationProgressStrip'
 import { ChapterSummaryEditor } from '@/components/workspace/ChapterSummaryEditor'
 import { ChapterTargetWordsEditor } from '@/components/workspace/ChapterTargetWordsEditor'
@@ -56,6 +56,7 @@ import { StatusPill, WorkbenchTabButton } from '@/components/workspace/Workbench
 import { GraphTab, MemoryTab, ReviewTab } from '@/components/workspace/WorkbenchTabs'
 import { WritingTab } from '@/components/workspace/WritingTab'
 import { WizardDoneStep } from '@/components/workspace/WizardDoneStep'
+import { VolumePlanSection } from '@/components/workspace/VolumePlanSection'
 import { describeDraftGate, describeOutlineReadiness, readinessFor, summarizeChapters } from '@/lib/workspaceStatus'
 import { resolveOutlineView } from '@/lib/outlineViewTarget'
 
@@ -187,12 +188,7 @@ export default function DesktopWorkspace() {
   // 生成本章 / 后台生成本章 first arm this inline confirm instead of firing.
   const [pendingRegenerate, setPendingRegenerate] = useState<'inline' | 'background' | null>(null)
   // PR-OL1: AI-suggested volume plan parsed from staged SSE done event.
-  const [volumePlan, setVolumePlan] = useState<Array<{idx:number; title:string; theme:string; core_conflict:string; est_chapters:number}> | null>(null)
-  // PR-OL3: edit mode for the volume plan card.
-  const [editingPlan, setEditingPlan] = useState(false)
-  const [savingPlan, setSavingPlan] = useState(false)
-  // PR-OL5: post-save notice prompting to regenerate volumes if any exist.
-  const [planSaveNotice, setPlanSaveNotice] = useState<string | null>(null)
+  const [volumePlan, setVolumePlan] = useState<VolumePlanItem[] | null>(null)
   const [activeView, setActiveView] = useState<'editor' | 'outline' | 'wizard'>(
     'wizard'
   )
@@ -1186,127 +1182,15 @@ export default function DesktopWorkspace() {
                       </details>
                     )}
 
-                    {volumePlan && volumePlan.length > 0 && (
-                      <div className="mb-4 border border-blue-200 bg-blue-50 rounded-xl p-3">
-                        <div className="flex items-center justify-between gap-2 mb-2">
-                          <div className="flex items-center gap-2">
-                            <span className="text-sm font-medium text-blue-900">📜 AI 推荐卷规划</span>
-                            <span className="text-xs text-blue-700">共 {volumePlan.length} 卷，共 {volumePlan.reduce((s, v) => s + (v.est_chapters || 0), 0)} 章</span>
-                          </div>
-                          {!editingPlan ? (
-                            <button
-                              type="button"
-                              onClick={() => setEditingPlan(true)}
-                              className="text-xs px-2 py-1 rounded bg-white text-blue-700 border border-blue-300 hover:bg-blue-100"
-                            >✎ 编辑</button>
-                          ) : (
-                            <div className="flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                disabled={savingPlan}
-                                onClick={async () => {
-                                  if (!currentProject || !bookOutlineId) {
-                                    setEditingPlan(false)
-                                    return
-                                  }
-                                  setSavingPlan(true)
-                                  try {
-                                    await apiFetch(
-                                      `/api/projects/${currentProject.id}/outlines/${bookOutlineId}/volume-plan`,
-                                      { method: "PATCH", body: JSON.stringify({ volume_plan: volumePlan }) },
-                                    )
-                                    setVolumeCountInput(String(volumePlan.length))
-                                    // PR-OL5: post-save notice when stale volume outlines exist.
-                                    if (volumes.length > 0) {
-                                      setPlanSaveNotice(
-                                        `卷规划已保存。检测到已生成 ${volumes.length} 个分卷大纲，如果卷名/章数有变动，请手动在底部列表中删除并点 “生成分卷大纲” 重生。`,
-                                      )
-                                    } else {
-                                      setPlanSaveNotice('卷规划已保存。点 “生成分卷大纲” 开始创建。')
-                                    }
-                                  } catch (err) {
-                                    console.error("保存卷规划失败:", err)
-                                    setPlanSaveNotice('保存失败，请重试。')
-                                  } finally {
-                                    setSavingPlan(false)
-                                    setEditingPlan(false)
-                                  }
-                                }}
-                                className="text-xs px-2 py-1 rounded bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50"
-                              >{savingPlan ? "保存中..." : "保存"}</button>
-                              <button
-                                type="button"
-                                onClick={() => setEditingPlan(false)}
-                                className="text-xs px-2 py-1 rounded bg-white text-gray-700 border border-gray-300 hover:bg-gray-100"
-                              >取消</button>
-                            </div>
-                          )}
-                        </div>
-                        <div className="space-y-1.5">
-                          {volumePlan.map((v, vi) => (
-                            <div key={v.idx} className="text-xs text-gray-700 bg-white rounded px-2 py-1.5">
-                              {!editingPlan ? (
-                                <>
-                                  <span className="font-semibold text-gray-900">第{v.idx}卷 {v.title}</span>
-                                  <span className="text-gray-500 ml-1">({v.est_chapters}章)</span>
-                                  {v.theme && <span className="text-gray-600"> · {v.theme}</span>}
-                                  {v.core_conflict && <div className="text-gray-500 mt-0.5">冲突: {v.core_conflict}</div>}
-                                </>
-                              ) : (
-                                <div className="flex items-center gap-1.5 flex-wrap">
-                                  <span className="text-gray-500">第{v.idx}卷</span>
-                                  <input
-                                    type="text"
-                                    value={v.title}
-                                    onChange={(e) => {
-                                      const next = [...volumePlan]
-                                      next[vi] = { ...v, title: e.target.value }
-                                      setVolumePlan(next)
-                                    }}
-                                    placeholder="卷名"
-                                    className="flex-1 min-w-[100px] px-2 py-0.5 border border-gray-300 rounded text-xs"
-                                  />
-                                  <input
-                                    type="number"
-                                    min={1}
-                                    value={v.est_chapters}
-                                    onChange={(e) => {
-                                      const next = [...volumePlan]
-                                      next[vi] = { ...v, est_chapters: parseInt(e.target.value || "0", 10) || 0 }
-                                      setVolumePlan(next)
-                                    }}
-                                    className="w-16 px-2 py-0.5 border border-gray-300 rounded text-xs"
-                                  />
-                                  <span className="text-gray-500">章</span>
-                                  {v.theme && <div className="w-full text-gray-600 mt-0.5">主题: {v.theme}</div>}
-                                </div>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                    {planSaveNotice && (
-                      <div className="mb-3 border border-emerald-200 bg-emerald-50 rounded-lg p-2.5 flex items-start justify-between gap-2">
-                        <span className="text-xs text-emerald-900">{planSaveNotice}</span>
-                        <button
-                          type="button"
-                          onClick={() => setPlanSaveNotice(null)}
-                          className="text-xs text-emerald-700 hover:underline"
-                        >关闭</button>
-                      </div>
-                    )}
-                    {(!volumePlan || volumePlan.length === 0) && outlinePreview && (
-                      <div className="mb-4 border border-amber-200 bg-amber-50 rounded-xl p-3">
-                        <div className="flex items-center gap-2 mb-1">
-                          <span className="text-sm font-medium text-amber-900">⚠ AI 未输出结构化卷规划</span>
-                          <span className="text-xs text-amber-700">(探测到 {detectVolumeCount(outlinePreview) || 3} 卷，已作为 fallback)</span>
-                        </div>
-                        <div className="text-xs text-amber-800">
-                          请手动确认 / 调整下方“共 N 卷”，或返回修改大纲 让其明确输出 {"<volume-plan>"} JSON 块。
-                        </div>
-                      </div>
-                    )}
+                    <VolumePlanSection
+                      volumePlan={volumePlan}
+                      outlinePreview={outlinePreview}
+                      projectId={currentProject?.id}
+                      bookOutlineId={bookOutlineId}
+                      existingVolumeCount={volumes.length}
+                      onPlanChange={setVolumePlan}
+                      onSaved={(count) => setVolumeCountInput(String(count))}
+                    />
                     <div className="mb-4 flex items-center gap-3 flex-wrap">
                       <label className="text-sm text-gray-700">共</label>
                       <input
