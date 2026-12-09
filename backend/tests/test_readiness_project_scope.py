@@ -1,6 +1,7 @@
 """A ready outline in one book cannot authorize another book's chapter."""
 from types import SimpleNamespace
 from unittest.mock import Mock
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -78,11 +79,14 @@ async def test_async_api_rejects_before_task_creation_or_queue(runtime_db, books
     app.include_router(router)
     app.dependency_overrides[get_db] = database
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
+        # 提交契约要求固定请求编号与保存稿；归属检查先于大纲就绪检查，
+        # 他书章节在这里就按"不存在"处理，不会走到 readiness。
         response = await client.post('/api/generate/async', json={
-            'project_id': books.project, 'chapter_id': books.foreign_chapter, 'task_type': task_type})
-        assert response.status_code == 422
-        assert response.json()['detail']['readiness']['target_error'] == 'target_scope_mismatch'
-        assert '不匹配' in response.json()['detail']['message']
+            'project_id': books.project, 'chapter_id': books.foreign_chapter, 'task_type': task_type,
+            'request_id': str(uuid4()), 'expected_content_text': '他书原稿。'})
+        assert response.status_code == 404
+        assert response.json()['detail']['code'] == 'generation_chapter_unavailable'
+        assert '不可暴露' not in response.text
     queue.assert_not_called()
     async with runtime_db.sessions() as db:
         assert await db.scalar(select(func.count()).select_from(GenerationTask)) == 0

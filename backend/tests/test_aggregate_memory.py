@@ -187,6 +187,11 @@ async def test_verified_rollups_reach_context_only_before_target(runtime_db, mon
         if change == 'body':
             await db.execute(update(Chapter).where(Chapter.id == r.chapter).values(content_text='新稿'))
             await db.commit()
+        if change == 'future':
+            # 上下文构建要求 history_before_global_idx 与目标章持久化的 global_idx 一致，
+            # 否则按时序不可用拦截；这里把目标章放到被聚合章的位置，表达"聚合来源不早于目标"。
+            await db.execute(update(Chapter).where(Chapter.volume_id == second, Chapter.chapter_idx == 1).values(global_idx=1))
+            await db.commit()
         pack = ContextPack(history_before_global_idx=1 if change == 'future' else 2)
         await ContextPackBuilder(db=db)._build_proximity(pack, r.project, second, 1)
         assert bool(pack.book_synopsis) == (change == 'none')

@@ -9,7 +9,7 @@ from alembic.operations import Operations
 from sqlalchemy import select, func, text
 
 from app.models.project import Chapter, ForeshadowReviewJob as Job, ForeshadowReviewRequest as Receipt
-from app.models.entity_extraction import EntitySourceOutbox, entity_source_outbox_revisions
+from app.models.entity_extraction import EntitySourceOutbox
 from app.services.foreshadow_review_jobs import create_review_job
 from app.services.foreshadow_review_requests import ReviewRequestConflict
 from tests.test_pipeline_control import runtime_db
@@ -32,7 +32,7 @@ async def rescan_db(runtime_db):
         def finish(sync):
             with Operations.context(MigrationContext.configure(sync)):
                 migration('a1001944_foreshadow_rescans').upgrade()
-            entity_source_outbox_revisions.create(sync, checkfirst=True)
+            # 表自带序列依赖，create 会一并建出；单独先建序列会让它重复建而报错。
             EntitySourceOutbox.__table__.create(sync)
         await connection.run_sync(finish)
     return r

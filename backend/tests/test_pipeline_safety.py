@@ -122,7 +122,9 @@ async def worker_fixture(sessions, monkeypatch, output, volumes=1, chapters=1):
     async with sessions() as db:
         project, rows = await book(db, volumes=volumes, chapters=chapters)
         pipeline = await pipeline_service.create_pipeline(db, project.id)
-        pipeline.options_json = {"max_attempts": 1}
+        # 夹具里的章已有正文且为 completed,默认会被整条链跳过(不调模型),
+        # 这些用例要验证的是写作调度,所以显式要求重写。
+        pipeline.options_json = {"max_attempts": 1, "force_rewrite": True}
         await request_start(db, pipeline.id)
         command_id = pipeline.command_id
         pipeline_id = pipeline.id
@@ -133,6 +135,10 @@ async def worker_fixture(sessions, monkeypatch, output, volumes=1, chapters=1):
     dispatch = AsyncMock()
     monkeypatch.setattr(session, "async_session_factory", sessions)
     monkeypatch.setattr(session._state, "engine", sessions.kw["bind"])
+    # 这些用例只写正文、从不写 ChapterCognition 记录,必须关掉认知等待,
+    # 否则每章会白等满超时。
+    from app.config import settings as _settings
+    monkeypatch.setattr(_settings, "PIPELINE_COGNITION_WAIT_SECONDS", 0, raising=False)
     async def canonical(task_id, *, session_factory):
         async with session_factory() as db:
             task = await db.get(GenerationTask, task_id)

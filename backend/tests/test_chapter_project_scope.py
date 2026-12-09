@@ -137,7 +137,8 @@ async def test_outline_conditional_save_preserves_new_outline_and_body(runtime_d
         'content_text': '也不能覆盖正文', 'expected_content_text': original['content_text'] or '', 'title': '错误标题', 'force': True})
     assert stale.status_code == 409
     saved = (await client.get(path)).json()
-    assert saved['outline_json'] == {'summary': '新细纲'}
+    # 大纲读出时会绑定章节身份（chapter_id/volume_id/chapter_idx），只比对业务字段。
+    assert saved['outline_json']['summary'] == '新细纲'
     assert saved['content_text'] == original['content_text'] and saved['title'] == original['title']
 
 

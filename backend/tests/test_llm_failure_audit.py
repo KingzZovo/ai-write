@@ -10,6 +10,7 @@ from app.models import Base
 from app.models.project import LLMEndpoint
 from app.models.prompt import PromptAsset
 from app.models.call_log import LLMCallLog
+from app.models.usage_quota import UsageQuota
 from app.services.model_router import ModelRouter, TaskRouteConfig, GenerationResult, TokenUsage
 
 MODES = ['generate', 'generate_stream', 'generate_by_route', 'stream_by_route',
@@ -20,7 +21,7 @@ async def setup(runtime_db, monkeypatch, outcome):
     r = runtime_db
     async with r.engine.begin() as conn:
         await conn.run_sync(lambda c: Base.metadata.create_all(c, tables=[
-            LLMEndpoint.__table__, PromptAsset.__table__, LLMCallLog.__table__]))
+            LLMEndpoint.__table__, PromptAsset.__table__, LLMCallLog.__table__, UsageQuota.__table__]))
     monkeypatch.setattr('app.db.session.async_session_factory', r.sessions)
     class Provider:
         async def generate(self, **kwargs):

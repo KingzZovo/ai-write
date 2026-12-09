@@ -22,25 +22,25 @@ async def batch_db(runtime_db):
 def states(r,count):
     return [dict(id=uuid4(),project_id=r.project,character_id=r.character,chapter_start=i+1,
                  chapter_end=None,status_json={'状态':f'变化{i}', '其它':{'甲':1,'乙':2}},source_chapter_id=r.chapter,
-                 source_hash='a'*64,source_mode='chapter_delta') for i in range(count)]
+                 source_hash='a'*64,source_mode='chapter_delta',status_digest=f'{i:064d}') for i in range(count)]
 
 @pytest.mark.asyncio
 async def test_5000_state_rows_fit_driver_and_conflict_updates_preserve_sources(batch_db):
     r=batch_db;rows=states(r,5000)
     async with r.sessions() as db:
-        assert await upsert_projection_rows(db,CharacterState,rows,constraint='uq_character_states_key',
+        assert await upsert_projection_rows(db,CharacterState,rows,constraint='uq_character_states_source',
             update_columns=('status_json','source_hash','source_mode','chapter_end'))==5000
         async with r.sessions() as reader:
             assert await reader.scalar(select(func.count()).select_from(CharacterState))==0
         await db.commit()
-        assert await upsert_projection_rows(db,CharacterState,rows,constraint='uq_character_states_key',
+        assert await upsert_projection_rows(db,CharacterState,rows,constraint='uq_character_states_source',
             update_columns=('status_json','source_hash','source_mode','chapter_end'))==0
         await db.commit()
         equivalent=dict(rows[-1],status_json={'其它':{'乙':2,'甲':1},'状态':'变化4999'})
-        assert await upsert_projection_rows(db,CharacterState,[equivalent],constraint='uq_character_states_key',
+        assert await upsert_projection_rows(db,CharacterState,[equivalent],constraint='uq_character_states_source',
             update_columns=('status_json','source_hash','source_mode','chapter_end'))==0
         changed=dict(rows[-1],status_json={'状态':'更新'},source_hash='b'*64,chapter_end=5001)
-        await upsert_projection_rows(db,CharacterState,[changed],constraint='uq_character_states_key',
+        await upsert_projection_rows(db,CharacterState,[changed],constraint='uq_character_states_source',
             update_columns=('status_json','source_hash','source_mode','chapter_end'))
         await db.commit()
         assert await db.scalar(select(func.count()).select_from(CharacterState))==5000
@@ -52,7 +52,7 @@ async def test_late_batch_failure_rolls_back_earlier_batch(batch_db):
     r=batch_db;rows=states(r,600);rows[-1]['character_id']=uuid4()
     async with r.sessions() as db:
         with pytest.raises(IntegrityError):
-            await upsert_projection_rows(db,CharacterState,rows,constraint='uq_character_states_key')
+            await upsert_projection_rows(db,CharacterState,rows,constraint='uq_character_states_source')
         await db.rollback()
     async with r.sessions() as db:
         assert await db.scalar(select(func.count()).select_from(CharacterState))==0

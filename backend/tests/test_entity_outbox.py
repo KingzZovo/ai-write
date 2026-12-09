@@ -8,7 +8,7 @@ from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from sqlalchemy import select, update
 
-from app.models.project import Chapter, Volume
+from app.models.project import Chapter, Volume, ForeshadowReviewJob
 from app.models.entity_extraction import ChapterEntityExtraction as Record, EntitySourceOutbox as Outbox, entity_projection_tokens
 from app.services import entity_outbox as eo
 from tests.test_pipeline_control import runtime_db
@@ -24,6 +24,7 @@ async def env(runtime_db):
         def install(sync):
             entity_projection_tokens.create(sync, checkfirst=True)
             Record.__table__.create(sync, checkfirst=True)
+            ForeshadowReviewJob.__table__.create(sync, checkfirst=True)
             migration.op = Operations(MigrationContext.configure(sync)); migration.upgrade()
         await conn.run_sync(install)
     r.migration = migration

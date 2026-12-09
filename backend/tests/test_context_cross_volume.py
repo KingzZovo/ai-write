@@ -48,7 +48,8 @@ async def test_new_volume_receives_previous_chapters_without_future_leak(runtime
         assert '原摘要' in past and '过去卷摘要' not in past  # Legacy aggregate has no source receipt.
         assert '未来' not in past and '别人的秘密' not in past
         assert pack.current_content == '当前正文'
-        assert pack.current_outline == {'summary':'本章唯一任务'}
+        # 大纲读出时会绑定章节身份（chapter_id/volume_id/chapter_idx），只比对业务字段。
+        assert pack.current_outline['summary'] == '本章唯一任务'
         assert 'VOL-3/CH-1' in '\n'.join(pack.future_outlines)
         assert pack.volume_outline['title'] == '正确卷大纲'
         prompt=pack.to_system_prompt()
@@ -85,7 +86,7 @@ async def test_expansion_receives_previous_volume_prose(runtime_db, monkeypatch)
         chapter=await db.scalar(select(Chapter).where(Chapter.volume_id == v2, Chapter.chapter_idx == 1))
         ctx=await _gather_context(db, chapter)
         assert ctx['prev_text'] == '上卷末正文，尚未放下密信'
-        assert ctx['prev_outline'] == {'summary':'上卷细纲'}
+        assert ctx['prev_outline']['summary'] == '上卷细纲'
         assert ctx['volume_outline']['title'] == '正确卷大纲'
 
 

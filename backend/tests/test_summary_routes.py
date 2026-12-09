@@ -134,9 +134,10 @@ async def test_outline_cascade_preserves_actual_summary(runtime_db):
         outline = Outline(project_id=r.project, level='volume', content_json={})
         db.add(outline)
         await db.commit()
+        # 卷纲写入要求带上读到的完整卷纲作为前置条件，否则返回 428。
         await update_outline(str(r.project), str(outline.id), OutlineUpdate(content_json={
-            'volume_idx': 1, 'chapter_summaries': [{'summary': '信使交信后离开。'}],
-        }), db)
+            'volume_idx': 1, 'chapter_summaries': [{'chapter_idx': 1, 'summary': '信使交信后离开。'}],
+        }, expected_content_json={}), db)
         await db.commit()
     async with r.sessions() as db:
         ch = await db.get(Chapter, r.chapter)
@@ -146,8 +147,11 @@ async def test_outline_cascade_preserves_actual_summary(runtime_db):
 
 @pytest.mark.asyncio
 async def test_sync_does_not_project_after_intervening_edit(runtime_db, monkeypatch):
+    from app.config import settings
     r = runtime_db
     await prepare(r)
+    # 中途改稿是借 _update_entities 注入的，而它默认不会被调用，必须打开探针开关。
+    monkeypatch.setattr(settings, 'INCREMENTAL_SYNC_ENTITY_PROBE', True)
     monkeypatch.setattr(cs, 'summarize_chapter_text', AsyncMock(return_value='原派发正文的摘要'))
     projected = AsyncMock(return_value=True)
     monkeypatch.setattr(cs, 'upsert_chapter_summary_embedding', projected)
