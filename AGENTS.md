@@ -249,11 +249,14 @@ psql ... -c "select v.volume_idx,count(*),min(ch.word_count),max(ch.word_count) 
   再次停机时直接 `docker start aiwrite-eval-neo4j-1`,57687 恢复后 recovery 队列自愈,无需重启 celery。
 - 备份:`bash scripts/backup.sh`(PG + Qdrant 全部集合 + Redis,约 350MB;**Neo4j 未装 APOC,不在备份内**,
   MANIFEST 里有标注)。beat 的 `tasks.run_daily_backup` 已路由到 `recovery` 队列,不占写作 worker。
-- 日志轮转:`/etc/logrotate.d/aiwrite`(源文件 `backend/scripts/ops/logrotate-aiwrite.conf`)只管 5 个 celery 日志。
-  `copytruncate` 要求写入方以追加模式打开,所以 **`/tmp/aiwrite_api.log` 暂未纳入**(当前 API 进程用旧的 `>` 启动,
-  flags 无 `02000`)。API 经 `restart_services.sh --with-api` 重启并核对 `/proc/<pid>/fdinfo/1` 后,再把它加进配置。
-- 2026-12-09 17:14 已用 `restart_services.sh` 重启 celery(新代码生效);**API 未重启**,
-  其代码仍是 12-07 的版本,本轮改动都不在它的路径上。
+- 日志轮转:`/etc/logrotate.d/aiwrite`(源文件 `backend/scripts/ops/logrotate-aiwrite.conf`)管 5 个 celery 日志和
+  `/tmp/aiwrite_api.log`。`copytruncate` 要求写入方以追加模式打开:**只有经 `restart_services.sh` 启动的进程才满足**,
+  手工用 `>` 起的进程不要加进配置(核对:`/proc/<pid>/fdinfo/1` 的 flags 含 `02000`)。
+- 2026-12-09 已用 `restart_services.sh --with-api` 重启 API 与 celery,代码对齐当时的 HEAD;
+  六个日志的 flags 均为 `0102001`。
+- 12-09 查明的遗留:原项目 `generation_tasks` 里有 5 条 `running/evaluating/polishing` 僵尸行(空闲 12~15 天),
+  `execution_version=0`、无 `execution_id`、无心跳——是执行契约出现前的旧行,而 `recovery_due` 只认
+  `execution_version == 1` 且有 `execution_id`,所以永远不会被回收。属数据遗留,不是回收逻辑缺陷;未清理。
 
 ---
 
