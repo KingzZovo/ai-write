@@ -393,6 +393,26 @@ def _character_state_digest(parsed_state: dict) -> str:
         separators=(',', ':')).encode()).hexdigest()
 
 
+def _character_state_keep_keys(cstates, projection_ids: dict) -> set:
+    """当前图快照里应保留的 character_states 键:(角色 id, 起始章, 内容摘要)。
+
+    迁移 a1001959 之前的历史行没有摘要,仍按 (角色, 章) 保留,所以每条快照额外登记一个 None 摘要键。
+    """
+    keep = set()
+    for name, start, _end, state in cstates:
+        if name in projection_ids:
+            keep.add((projection_ids[name], start, _character_state_digest(json.loads(state))))
+            keep.add((projection_ids[name], start, None))
+    return keep
+
+
+def _doomed_projection_ids(existing, keep: set) -> list:
+    """existing 每行为 (主键, *键列);键列不在 keep 里的行主键即待删除。UUID 先转成字符串再比对。"""
+    return [row[0] for row in existing
+            if tuple(str(value) if isinstance(value, UUID) else value
+                     for value in row[1:]) not in keep]
+
+
 async def _materialize_entities_to_postgres(
     *,
     project_id: str,
@@ -1006,12 +1026,7 @@ async def _materialize_entity_snapshot(
         projection_locs = (await db.execute(select(Location.id, Location.name).where(
             Location.project_id == project_id))).all()
         location_ids = {name: str(lid) for lid, name in projection_locs}
-        keep_states = set()
-        for name, start, end, state in cstates:
-            if name in projection_ids:
-                keep_states.add((projection_ids[name], start, _character_state_digest(json.loads(state))))
-                # 迁移 a1001959 之前的历史行没有摘要,仍按 (角色, 章) 保留。
-                keep_states.add((projection_ids[name], start, None))
+        keep_states = _character_state_keep_keys(cstates, projection_ids)
         keep_locations = {(projection_ids[name], location_ids[loc], start)
                           for name, loc, start, end in at_locs
                           if name in projection_ids and loc in location_ids}
@@ -1022,9 +1037,7 @@ async def _materialize_entity_snapshot(
                                  CharacterLocation.chapter_start), keep_locations),
         ):
             existing = (await db.execute(select(model.id, *columns).where(model.project_id == project_id))).all()
-            doomed = [row[0] for row in existing
-                      if tuple(str(value) if isinstance(value, UUID) else value
-                               for value in row[1:]) not in keep]
+            doomed = _doomed_projection_ids(existing, keep)
             for start in range(0, len(doomed), 500):
                 await db.execute(delete(model).where(model.id.in_(doomed[start:start+500])))
 
