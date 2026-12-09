@@ -50,9 +50,11 @@ async def cluster(runtime_db, tmp_path):
     await three_volumes(r)
     client = Redis.from_url(broker, decode_responses=True)
     await client.ping()
+    # 假模型只写正文、从不写认知记录,子进程必须关掉认知等待,否则每章白等满 600 秒超时。
     env = {**os.environ, 'DATABASE_URL': os.environ['PIPELINE_TEST_DATABASE_URL'],
            'REDIS_URL': broker, 'PIPELINE_PROCESS_TEST_SCHEMA': r.schema, 'PYTHONPATH': '.',
-           'C_FORCE_ROOT': '1', 'SECRET_KEY': 'isolated-process-tests'}
+           'C_FORCE_ROOT': '1', 'SECRET_KEY': 'isolated-process-tests',
+           'PIPELINE_COGNITION_WAIT_SECONDS': '0'}
     processes, logs = [], []
     cwd = Path(__file__).resolve().parents[1]
     def launch(role):
