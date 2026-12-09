@@ -382,6 +382,17 @@ async def _upsert_memory_cards(
     return {"cards_planned": len(planned), "cards_evicted": evicted}
 
 
+def _character_state_digest(parsed_state: dict) -> str:
+    """角色状态观测的内容摘要,与唯一键 uq_character_states_source 中的 status_digest 同口径。
+
+    写入与"清理快照外的行"必须共用它,否则状态内容一变,旧摘要的行既不会被
+    upsert 覆盖、也不会被清理,同章会残留过期观测。
+    """
+    return hashlib.sha256(json.dumps(
+        parsed_state, sort_keys=True, ensure_ascii=False,
+        separators=(',', ':')).encode()).hexdigest()
+
+
 async def _materialize_entities_to_postgres(
     *,
     project_id: str,
@@ -995,13 +1006,18 @@ async def _materialize_entity_snapshot(
         projection_locs = (await db.execute(select(Location.id, Location.name).where(
             Location.project_id == project_id))).all()
         location_ids = {name: str(lid) for lid, name in projection_locs}
-        keep_states = {(projection_ids[name], start) for name, start, end, state in cstates
-                       if name in projection_ids}
+        keep_states = set()
+        for name, start, end, state in cstates:
+            if name in projection_ids:
+                keep_states.add((projection_ids[name], start, _character_state_digest(json.loads(state))))
+                # 迁移 a1001959 之前的历史行没有摘要,仍按 (角色, 章) 保留。
+                keep_states.add((projection_ids[name], start, None))
         keep_locations = {(projection_ids[name], location_ids[loc], start)
                           for name, loc, start, end in at_locs
                           if name in projection_ids and loc in location_ids}
         for model, columns, keep in (
-            (CharacterState, (CharacterState.character_id, CharacterState.chapter_start), keep_states),
+            (CharacterState, (CharacterState.character_id, CharacterState.chapter_start,
+                              CharacterState.status_digest), keep_states),
             (CharacterLocation, (CharacterLocation.character_id, CharacterLocation.location_id,
                                  CharacterLocation.chapter_start), keep_locations),
         ):
@@ -1086,9 +1102,7 @@ async def _materialize_entity_snapshot(
                         "source_hash": state_sources.get((cname, cs), (None, None, None))[1],
                         # 每角色每章可以有多条状态观测,唯一键按"来源 + 内容摘要"去重
                         # (同源重放幂等,同章两条不同观测共存)。见迁移 a1001959。
-                        "status_digest": hashlib.sha256(json.dumps(
-                            parsed_state, sort_keys=True, ensure_ascii=False,
-                            separators=(',', ':')).encode()).hexdigest(),
+                        "status_digest": _character_state_digest(parsed_state),
                         "source_mode": state_sources.get((cname, cs), (None, None, None))[2],
                     }
                 )
