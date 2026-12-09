@@ -193,6 +193,38 @@ async def test_quality_debt_continues_and_remains_visible(runtime_db, monkeypatc
         assert status["completed_chapters"] == 0 and len(calls) == 6
 
 
+async def run_recording_cognition_waits(r, monkeypatch, outcome):
+    from app.services.production import runtime
+    waited = []
+
+    async def fake_wait(sessions, chapter_id, **kwargs):
+        waited.append(chapter_id)
+        return True
+
+    monkeypatch.setattr(runtime, "_wait_chapter_cognition", fake_wait)
+    canonical(monkeypatch, outcome=outcome)
+    token = await queue(r)
+    await run_command(r.engine, r.sessions, r.pipeline, token)
+    return waited
+
+
+@pytest.mark.asyncio
+async def test_needs_review_chapter_waits_for_cognition_before_next(runtime_db, monkeypatch):
+    """有正文的 needs_review 章会被台账算进边界,不等它的认知,下一章就会撞 not_ready。"""
+    r = runtime_db
+    await three_volumes(r)
+    waited = await run_recording_cognition_waits(r, monkeypatch, "needs_review")
+    assert len(waited) == 6
+
+
+@pytest.mark.asyncio
+async def test_failed_chapter_does_not_wait_for_cognition(runtime_db, monkeypatch):
+    """failed 章没有可用正文,没有事实可提取,等待只会白耗超时。"""
+    r = runtime_db
+    waited = await run_recording_cognition_waits(r, monkeypatch, "failed")
+    assert waited == []
+
+
 @pytest.mark.asyncio
 async def test_manual_edit_during_generation_is_not_overwritten(runtime_db, monkeypatch):
     r = runtime_db

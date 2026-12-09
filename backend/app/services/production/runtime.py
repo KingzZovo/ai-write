@@ -235,7 +235,8 @@ async def _chapters(sessions, pipeline_id, command_id, worker_id, executor):
             ).where(PipelineChapterStatus.pipeline_id == pipeline_id, PipelineChapterStatus.state == "completed"))
             chapter_id = status.chapter_id
             await db.commit()
-        if outcome.state == "completed":
+        if outcome.state in ("completed", "needs_review"):
+            # needs_review 章有可用正文,台账同样把它算进边界,必须一并等。
             # 下一章的上下文要求"它之前所有章"的认知记录已是 completed
             # (cognition_reader.validate_completed_receipt 对缺失/非 completed 直接
             # 抛 character_cognition_not_ready),而认知提取是章后**异步**派发的。

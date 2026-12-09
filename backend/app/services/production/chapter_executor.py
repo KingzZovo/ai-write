@@ -103,6 +103,22 @@ async def _backfill_empty_chapter(db, chapter, task, status) -> None:
     )
 
 
+async def _settle_generated_chapter(db, task, chapter, status) -> ChapterOutcome:
+    """生成结束后的收尾:回填空章、判定结果,并为落成 needs_review 的正文入队认知。
+
+    ``completed`` 章由 outbox 触发器入队;``needs_review`` 章触发器不认,
+    ``extract_and_update`` 默认也不放行评审态,这里不补就永远没有认知记录,
+    台账会按"无认知变化"静默跳过它的事实,后续章在缺前文的条件下写作。
+    入队只是 ``db.execute``,必须 commit,否则随会话退出回滚。
+    """
+    await _backfill_empty_chapter(db, chapter, task, status)
+    outcome = _outcome(task, chapter, status)
+    if outcome.state == "needs_review":
+        await _ensure_cognition_for_saved_body(db, task.project_id, chapter.id)
+        await db.commit()
+    return outcome
+
+
 async def execute_chapter(sessions, pipeline_id, command_id, worker_id, status_id) -> ChapterOutcome:
     async with sessions() as db:
         pipeline = await db.scalar(select(PipelineRun).where(PipelineRun.id == UUID(str(pipeline_id))).with_for_update())
@@ -170,5 +186,4 @@ async def execute_chapter(sessions, pipeline_id, command_id, worker_id, status_i
             return ChapterOutcome("failed", error="生成结果或章节已不存在")
         # 停止分支(局部修订定不到)只把候选留在 task 里;章节原本为空时,
         # 必须在这里落库,否则这一章永远没有正文。
-        await _backfill_empty_chapter(db, chapter, task, status)
-        return _outcome(task, chapter, status)
+        return await _settle_generated_chapter(db, task, chapter, status)
