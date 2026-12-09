@@ -74,6 +74,7 @@ import { ChapterTargetWordsEditor } from '@/components/workspace/ChapterTargetWo
 import { VolumeOutlineCard } from '@/components/workspace/VolumeOutlineCard'
 import { StatusPill, WorkbenchMetric, WorkbenchTabButton, WorkbenchCard, DrawerLinkButton } from '@/components/workspace/WorkbenchWidgets'
 import { describeDraftGate, describeOutlineReadiness, summarizeChapters } from '@/lib/workspaceStatus'
+import { resolveOutlineView } from '@/lib/outlineViewTarget'
 
 // ----------------------------------------------------------------
 // Types for API responses
@@ -799,72 +800,24 @@ export default function DesktopWorkspace() {
   // 查看大纲 buttons. Mirrors the sidebar tree-click path (onSelectOutline).
   const handleViewOutline = useCallback(
     (level: string) => {
-      let target: OutlineEditTarget | null = null
-      if (level === 'book') {
-        if (bookOutlineId) {
-          target = {
-            type: 'book',
-            outlineId: bookOutlineId,
-            initialJson: bookOutlineData,
-            title: '全书大纲',
-          }
-        }
-      } else if (level === 'volume') {
-        // Prefer the selected chapter's volume; fall back to the first volume
-        // that has an outline.
-        const selected = chapters.find((c) => c.id === selectedChapterId)
-        const selVolume = selected
-          ? volumes.find((v) => v.id === (selected.volume_id ?? selected.volumeId))
-          : null
-        const emptyTarget = selVolume ?? (volumes.length === 1 ? volumes[0] : null)
-        if (currentProject && emptyTarget && !volumeOutlineIds[emptyTarget.volume_idx ?? emptyTarget.volumeIdx]) {
-          setOutlineEditorTarget(null)
-          setVolumeEditorEntry({ projectId: currentProject.id, volumeId: emptyTarget.id })
-          selectChapter(null)
-          setActiveView('editor')
-          return
-        }
-        const preferredIdx = selVolume
-          ? selVolume.volume_idx ?? selVolume.volumeIdx
-          : null
-        const idx =
-          typeof preferredIdx === 'number' && volumeOutlineIds[preferredIdx]
-            ? preferredIdx
-            : Object.keys(volumeOutlineIds)
-                .map(Number)
-                .sort((a, b) => a - b)[0]
-        if (idx !== undefined && volumeOutlineIds[idx]) {
-          const idxVolume = volumes.find((v) => (v.volume_idx ?? v.volumeIdx) === idx)
-          if (!idxVolume) return
-          target = {
-            type: 'volume',
-            volumeId: idxVolume.id,
-            outlineId: volumeOutlineIds[idx],
-            initialJson: volumeOutlines[idx] ?? null,
-            title: `${idxVolume?.title || `第${idx}卷`} · 分卷大纲`,
-            volumeIdx: idx,
-          }
-        }
-      } else if (level === 'chapter') {
-        const ch = chapters.find((c) => c.id === selectedChapterId)
-        if (ch) {
-          const oj = ch.outline_json as Record<string, unknown> | string | null | undefined
-          target = {
-            type: 'chapter',
-            chapterId: ch.id,
-            initialJson:
-              typeof oj === 'object' && oj !== null
-                ? oj
-                : typeof oj === 'string'
-                  ? { raw_text: oj }
-                  : null,
-            title: `${ch.title || ''} · 章节大纲`,
-          }
-        }
+      const decision = resolveOutlineView(level, {
+        projectId: currentProject?.id,
+        chapters,
+        volumes,
+        selectedChapterId,
+        bookOutlineId,
+        bookOutlineData,
+        volumeOutlineIds,
+        volumeOutlines,
+      })
+      if (decision.kind === 'none') return
+      if (decision.kind === 'new-volume-outline') {
+        setOutlineEditorTarget(null)
+        setVolumeEditorEntry({ projectId: decision.projectId, volumeId: decision.volumeId })
+      } else {
+        setVolumeEditorEntry(null)
+        setOutlineEditorTarget(decision.target)
       }
-      if (!target) return
-      setVolumeEditorEntry(null)
-      setOutlineEditorTarget(target)
       selectChapter(null)
       setActiveView('editor')
     },
