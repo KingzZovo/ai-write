@@ -322,13 +322,10 @@ function SourcesTab() {
                 try {
                   const formData = new FormData()
                   formData.append('file', file)
-                  const res = await fetch('/api/knowledge/sources/upload', {
+                  const data = await apiFetch<{ imported: number; skipped: number }>('/api/knowledge/sources/upload', {
                     method: 'POST',
-                    headers: { 'Authorization': `Bearer ${localStorage.getItem('auth_token') || ''}` },
                     body: formData,
                   })
-                  const data = await res.json()
-                  if (!res.ok) throw new Error(data.detail || '上传失败')
                   alert(`导入成功：${data.imported} 个书源，跳过 ${data.skipped} 个重复`)
                   setShowImport(false)
                   fetchSources()
@@ -487,16 +484,10 @@ function BooksTab() {
       formData.append('file', uploadFile)
       formData.append('title', uploadTitle)
       formData.append('author', uploadAuthor)
-      const token = localStorage.getItem('auth_token') || ''
-      const res = await fetch('/api/knowledge/upload', {
+      await apiFetch('/api/knowledge/upload', {
         method: 'POST',
-        headers: { 'Authorization': `Bearer ${token}` },
         body: formData,
       })
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({ detail: res.statusText }))
-        throw new Error(errData.detail || '上传失败')
-      }
       setShowUpload(false)
       setUploadFile(null)
       setUploadTitle('')

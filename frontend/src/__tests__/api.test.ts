@@ -97,6 +97,41 @@ describe('apiFetch', () => {
     const result = await apiFetch('/api/chapters/123')
     expect(result).toBeUndefined()
   })
+
+  it('does not set Content-Type for FormData so the browser adds the multipart boundary', async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({ imported: 1 }),
+    })
+
+    const { apiFetch } = await import('@/lib/api')
+    const body = new FormData()
+    body.append('file', new Blob(['x']), 'a.json')
+    await apiFetch('/api/knowledge/sources/upload', { method: 'POST', body })
+
+    const init = mockFetch.mock.calls[0][1]
+    expect(init.body).toBe(body)
+    expect(init.headers).not.toHaveProperty('Content-Type')
+    expect(init.headers).toMatchObject({ Authorization: 'Bearer test-token' })
+  })
+
+  it('keeps the structured detail on ApiError so callers can read 409 payloads', async () => {
+    const detail = { code: 'recommendation_mismatch', recommended_kind: 'chat' }
+    mockFetch.mockResolvedValueOnce({
+      ok: false,
+      status: 409,
+      json: () => Promise.resolve({ detail }),
+    })
+
+    const { apiFetch, ApiError } = await import('@/lib/api')
+    const err = (await apiFetch('/api/prompts', { method: 'POST' }).catch((e) => e)) as InstanceType<typeof ApiError>
+
+    expect(err).toBeInstanceOf(ApiError)
+    expect(err.status).toBe(409)
+    expect(err.code).toBe('recommendation_mismatch')
+    expect(err.detail).toEqual(detail)
+  })
 })
 
 describe('apiDownload', () => {

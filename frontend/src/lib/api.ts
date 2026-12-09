@@ -4,7 +4,7 @@ const API_BASE = process.env.NEXT_PUBLIC_API_URL || ''
 const TOKEN_KEY = 'auth_token'
 
 export class ApiError extends Error {
-  constructor(message: string, public status: number, public code?: string) {
+  constructor(message: string, public status: number, public code?: string, public detail?: unknown) {
     super(message)
     this.name = 'ApiError'
   }
@@ -60,10 +60,10 @@ export async function apiFetch<T>(path: string, options?: RequestInit): Promise<
       throw new ApiError(detail, res.status)
     }
     if (detail && typeof detail.message === 'string') {
-      throw new ApiError(detail.message, res.status, typeof detail.code === 'string' ? detail.code : undefined)
+      throw new ApiError(detail.message, res.status, typeof detail.code === 'string' ? detail.code : undefined, detail)
     }
     if (detail && typeof detail.code === 'string') {
-      throw new ApiError(detail.code, res.status, detail.code)
+      throw new ApiError(detail.code, res.status, detail.code, detail)
     }
     throw new ApiError(error?.message || 'API Error', res.status)
   }

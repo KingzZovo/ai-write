@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback, useMemo } from 'react'
-import { apiFetch, getToken } from '@/lib/api'
+import { apiFetch, ApiError } from '@/lib/api'
 
 interface Endpoint {
   id: string
@@ -98,41 +98,36 @@ async function savePromptWithGuard(
   method: 'POST' | 'PUT',
   body: Record<string, unknown>,
 ): Promise<{ ok: true } | { ok: false; mismatch: RecommendationMismatchPayload }> {
-  const trySave = async (confirmMismatch: boolean) => {
-    const url = confirmMismatch ? `${path}?confirm_mismatch=true` : path
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' }
-    const token = getToken()
-    if (token) headers['Authorization'] = `Bearer ${token}`
-    return fetch(url, { method, headers, body: JSON.stringify(body) })
-  }
+  const trySave = (confirmMismatch: boolean) =>
+    apiFetch<unknown>(confirmMismatch ? `${path}?confirm_mismatch=true` : path, {
+      method,
+      body: JSON.stringify(body),
+    })
 
-  let res = await trySave(false)
-  if (res.status === 409) {
-    const data = await res.json().catch(() => ({}))
-    const detail = (data?.detail ?? {}) as RecommendationMismatchPayload
-    if (detail?.code === 'recommendation_mismatch') {
-      const recDesc = detail.recommended_kind === 'embedding'
-        ? 'embedding 端点'
-        : `思考·${detail.recommended_tier ?? ''}`
-      const curDesc = detail.current_kind === 'embedding'
-        ? 'embedding 端点'
-        : `思考·${detail.current_tier ?? ''}`
-      const msg =
-        `警告：当前绑定的端点与推荐不一致。\n\n` +
-        `任务类型：${detail.task_type ?? '?'}\n` +
-        `推荐：${recDesc}\n当前：${curDesc}·${detail.endpoint_name ?? '?'}\n` +
-        (detail.recommendation_reason ? `原因：${detail.recommendation_reason}\n` : '') +
-        `\n仍要保存吗？`
-      if (!window.confirm(msg)) return { ok: false, mismatch: detail }
-      res = await trySave(true)
-    }
+  try {
+    await trySave(false)
+    return { ok: true }
+  } catch (e) {
+    const detail = e instanceof ApiError && e.status === 409
+      ? ((e.detail ?? {}) as RecommendationMismatchPayload)
+      : null
+    if (detail?.code !== 'recommendation_mismatch') throw e
+    const recDesc = detail.recommended_kind === 'embedding'
+      ? 'embedding 端点'
+      : `思考·${detail.recommended_tier ?? ''}`
+    const curDesc = detail.current_kind === 'embedding'
+      ? 'embedding 端点'
+      : `思考·${detail.current_tier ?? ''}`
+    const msg =
+      `警告：当前绑定的端点与推荐不一致。\n\n` +
+      `任务类型：${detail.task_type ?? '?'}\n` +
+      `推荐：${recDesc}\n当前：${curDesc}·${detail.endpoint_name ?? '?'}\n` +
+      (detail.recommendation_reason ? `原因：${detail.recommendation_reason}\n` : '') +
+      `\n仍要保存吗？`
+    if (!window.confirm(msg)) return { ok: false, mismatch: detail }
+    await trySave(true)
+    return { ok: true }
   }
-  if (res.status === 401) throw new Error('Unauthorized')
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({ detail: res.statusText }))
-    throw new Error(typeof err.detail === 'string' ? err.detail : 'API Error')
-  }
-  return { ok: true }
 }
 
 
