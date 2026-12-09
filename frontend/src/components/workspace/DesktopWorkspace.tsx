@@ -41,7 +41,7 @@ import {
   normalizeVolume,
   normalizeChapter,
 } from '@/stores/projectStore'
-import type { Project, Volume, Chapter } from '@/stores/projectStore'
+import type { Project, Chapter } from '@/stores/projectStore'
 import { useGenerationStore } from '@/stores/generationStore'
 import { apiFetch, apiSSE } from '@/lib/api'
 import { runVolumeWizard, volumeOutline } from '@/lib/volumeWizard'
