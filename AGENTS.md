@@ -165,10 +165,29 @@ setsid nohup /root/ai-write/.venv/bin/celery -A app.tasks:celery_app beat --logl
 ## 7. 测试与提交纪律
 
 - 后端测试:`cd backend && /root/ai-write/.venv/bin/python -m pytest --offline -q -p no:cacheprovider`
+- 前端检查:`cd frontend && npm run typecheck && npm run test:run`。vitest 不做类型检查,
+  只跑测试会漏掉类型错误,所以两条都要跑;`npm run lint` 现有 4 条存量告警,不要算作新增。
+- 前端所有后端请求必须走 `src/lib/api.ts` 的 `apiFetch / apiSSE / apiDownload`,不要裸 `fetch`
+  (裸 fetch 拿不到统一的 401 清 token + 跳 `/login`)。`ApiError.detail` 保留后端原始 `detail`,
+  需要读结构化错误(如 prompts 页 409 的推荐字段)时从它取。
 - **改了代码就必须跑全量**,不要只跑相关文件 —— 本仓库有过三次"只跑相关文件、回归从别处冒出来"的记录。
   注意 `--offline` 会**跳过**真实 PG 集成测试(`tests/test_pipeline_runtime.py` 等),
   它们需要 `PIPELINE_TEST_DATABASE_URL`;碰 pipeline 逻辑时至少要确认这些用例的语义没被改变。
   涉及等待/重试的用例请在 `canonical()` 之类的 fixture 里显式关闭等待(否则会白等满超时挂死 CI)。
+- **真实 PG 用例的跑法**:必须**不带** `--offline`(带了会全部 SKIPPED,看着绿其实没跑)。
+  在隔离库所在 PG 容器里 `CREATE DATABASE aiwrite_pipeline_test`,然后
+  `PIPELINE_TEST_DATABASE_URL=postgresql+asyncpg://postgres:postgres@127.0.0.1:55432/aiwrite_pipeline_test`
+  逐文件跑,并把 `REDIS_URL` / `QDRANT_PORT` / `NEO4J_URI` 指到无监听端口,免得误连真实服务。
+  判定以 pytest 摘要行(`N passed`)为准,不要看管道末尾命令的退出码。
+  `test_pipeline_processes`、`test_entity_projection` 另需 Redis/Neo4j/Qdrant,未在隔离库上验证过。
+- **`runtime_db` 夹具的陷阱**:它只在随机 schema 里建 8 张表(Project/Volume/Chapter/Outline/ChapterCognition/
+  PipelineRun/PipelineChapterStatus/GenerationTask),`search_path` 也只指向该 schema,**public 里的表一律看不到**。
+  被测代码一旦多碰一张表(如 `foreshadow_review_jobs`、`usage_quotas`),夹具必须自己补建,
+  否则表现为"relation does not exist",或更隐蔽的:同事务里的写入被回滚、断言只少一行。
+  造 `character_states` 行要带 `status_digest`(现行唯一键 `uq_character_states_source` 含它,NULL 互不冲突,
+  upsert 走不到 `ON CONFLICT`);`EntitySourceOutbox.__table__.create` 会连带建序列,不要先单独建。
+- **pipeline 夹具里造的章若已有正文且 `completed`**,整条链默认**跳过**它(不调模型),
+  要验证写作调度必须在 `options_json` 里带 `force_rewrite: True`,并把 `PIPELINE_COGNITION_WAIT_SECONDS` 设为 0。
 - 加迁移后要在 `scripts/ops/alembic_sync.py` 的 `SCHEMA_PROBES` **登记一行**
   (kind 支持 `column|unique|table|trigger`),否则 `tests/test_alembic_sync.py` 会红。
 - 提交前:`git status` 清理本任务 scratch;提交信息写清"现象→根因→改法→验证"。
@@ -210,8 +229,24 @@ psql ... -c "select v.volume_idx,count(*),min(ch.word_count),max(ch.word_count) 
 ## 10. 当前项目(白蜡树)
 
 - `project_id = 8b084406-7470-497c-9073-e236542cf19d`,目标 100 万字 / 5 卷 / 每卷 100 章 / 每章 2000 字。
-- 卷 1(100 章)正在按 pipeline 逐章推进;卷 2–4 各 50 章待卷 1 完成。
+- 现状(2026-12-09 核查):5 卷 × 100 章**全部已有正文**,合计约 137.8 万字;209 章 `completed`、
+  291 章 `needs_review`(主因"局部修订未能可靠落实")。认知台账 653 条 `completed`,前置认知缺口为 0。
+  最近一次 pipeline 运行结束于 2026-11-28 01:26,此后无运行。
+- 另有 `白蜡树·重生成`(`fb6cb463`,2026-11-28 新建):单卷 125 章,41 章 `completed`、84 章 `needs_review`;
+  **84 章没有任何认知/实体提取记录**:该项目生成于 2026-12-09 的流水线修复之前,
+  当时 `execute_chapter` 对新生成并落成 `needs_review` 的章不入队认知。已修(见下),但存量缺口不会自动回补
+  (`create_backfill` 只快照 `completed` 章)。`settings_json` 为空,没有 `target_chapter_words` 等设置。
+  在补提取(走 `POST /api/projects/{pid}/cognition/chapters/{cid}/retry`,会调模型)之前,不要继续往下生成。
+- 2026-12-09 流水线修复:`chapter_executor._settle_generated_chapter` 对落成 `needs_review` 且正文可用的章
+  补调 `ensure_chapter_cognition` 并 commit;`runtime._chapters` 对 `needs_review` 章同样等认知就绪再推进下一章
+  (台账把有正文的降级章算进边界)。测试:`tests/test_chapter_executor_needs_review_cognition.py`(离线),
+  `tests/test_pipeline_runtime.py` 的两条等待用例(需 `PIPELINE_TEST_DATABASE_URL`,库名必须是 `aiwrite_pipeline_test`,
+  可在本机 PG 容器里 `CREATE DATABASE aiwrite_pipeline_test`,夹具只在随机 schema 内建表并只删该 schema)。
 - 书纲《白蜡树下》(林默 / 洛基血 / 白蜡树学院),"招生简章"起卷。
+- Neo4j 容器 `aiwrite-eval-neo4j-1`(端口 57687/57474,数据卷在 docker volume)当初由已丢失的
+  `/tmp/eval-compose.yml` 启动。2026-12-08 08:06 被宿主机 OOM 杀掉后停了 27 小时,期间 recovery 队列
+  每分钟报 `ServiceUnavailable`;2026-12-09 已 `docker start` 拉起并设 `restart=unless-stopped`。
+  再次停机时直接 `docker start aiwrite-eval-neo4j-1`,57687 恢复后 recovery 队列自愈,无需重启 celery。
 
 ---
 
