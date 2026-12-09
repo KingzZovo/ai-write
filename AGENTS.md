@@ -261,9 +261,15 @@ psql ... -c "select v.volume_idx,count(*),min(ch.word_count),max(ch.word_count) 
 - 2026-12-09 18:44 已用 `restart_services.sh --with-api` 重启 API 与 celery,代码含 `c819908`(角色状态清理修复);
   六个日志的 flags 均为 `0102001`。重启时旧 recovery 子进程被 SIGTERM,日志里会有一条
   `WorkerLostError`,属于停机残留,不是新错误(判断方法:看时间戳是否早于新进程启动时间)。
-- 12-09 查明的遗留:原项目 `generation_tasks` 里有 5 条 `running/evaluating/polishing` 僵尸行(空闲 12~15 天),
-  `execution_version=0`、无 `execution_id`、无心跳——是执行契约出现前的旧行,而 `recovery_due` 只认
-  `execution_version == 1` 且有 `execution_id`,所以永远不会被回收。属数据遗留,不是回收逻辑缺陷;未清理。
+- 12-09 已收掉的遗留:原项目 `generation_tasks` 里有 5 条 `running/evaluating/polishing` 僵尸行(空闲 12~15 天),
+  `execution_version=0`、无 `execution_id`、无心跳、无 `celery_task_id`——是执行契约出现前的旧行,而 `recovery_due` 只认
+  `execution_version == 1` 且有 `execution_id`,所以永远不会被回收,任务队列里却一直显示"进行中"。
+  属数据遗留,不是回收逻辑缺陷。已走项目自带入口 `POST /api/generate/async/{id}/cancel` 置为 `cancelled`
+  (只写状态与 `cancelled_at` 标记,`result_text` / `progress_text` 里的留存正文不动),收后队列 active 为 0。
+  以后再遇到这类行,同样走该入口,不要手改库。
+- `entities.extract_chapter` 留在主 worker(默认队列)上,没有单独分队列:12-07 至 12-09 的四个 celery 日志里
+  它一次真实执行都没有(期间无章节写入),既没证据说明它挤占写作,也没证据说明不会。
+  下次整书生成时先看 `/tmp/celery_main.log` 里它的 `succeeded in` 耗时,再决定要不要加路由。
 - 12-09 查明的日志噪音:beat 的 `cognition.cleanup_deleted_projects` 每小时给 Qdrant 里每个项目派一个
   `cognition.cleanup_project_indexes`,实测每小时 19 条失败 / 2 条成功(`RequiredContextUnavailable('character_cognition_not_ready')`)。
   失败项目正是认知台账有缺口的活项目(Qdrant 里 21 个项目、20 个有缺口,只有《白蜡树》为 0,多是测试夹具项目和重生成项目)。
