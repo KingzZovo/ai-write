@@ -166,7 +166,8 @@ setsid nohup /root/ai-write/.venv/bin/celery -A app.tasks:celery_app beat --logl
 
 - 后端测试:`cd backend && /root/ai-write/.venv/bin/python -m pytest --offline -q -p no:cacheprovider`
 - 前端检查:`cd frontend && npm run typecheck && npm run test:run`。vitest 不做类型检查,
-  只跑测试会漏掉类型错误,所以两条都要跑;`npm run lint` 现有 4 条存量告警,不要算作新增。
+  只跑测试会漏掉类型错误,所以两条都要跑;`npm run lint` 的存量基线是 38 条(10 error、28 warning,2026-12-09 实测),
+  判断是否新增看总数和涉及文件,不要看"有没有报错"。
 - 前端所有后端请求必须走 `src/lib/api.ts` 的 `apiFetch / apiSSE / apiDownload`,不要裸 `fetch`
   (裸 fetch 拿不到统一的 401 清 token + 跳 `/login`)。`ApiError.detail` 保留后端原始 `detail`,
   需要读结构化错误(如 prompts 页 409 的推荐字段)时从它取。
