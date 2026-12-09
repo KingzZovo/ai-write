@@ -73,6 +73,9 @@ celery_app.conf.update(
         # 自动续卷也要走 recovery:它同样不能被 1031 秒的写作任务挡住 ——
         # 挡住的后果正是"这一卷跑完没人起下一卷"。
         "tasks.advance_volumes": {"queue": "recovery"},
+        # 每日备份单次约 3~4 分钟(pg_dump + 33 个 qdrant 集合快照 + 打包),
+        # 落在默认队列会占住 concurrency=1 的写作 worker,所以走 recovery。
+        "tasks.run_daily_backup": {"queue": "recovery"},
     },
 )
 

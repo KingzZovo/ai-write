@@ -74,7 +74,7 @@ sleep 3
 # --- 3) 起 ---
 start() {  # start <logfile> <args...>
   local log="$1"; shift
-  setsid nohup "$@" > "$LOG_DIR/$log" 2>&1 &
+  setsid nohup "$@" >> "$LOG_DIR/$log" 2>&1 &
 }
 
 if [ "$WITH_API" = "1" ]; then
