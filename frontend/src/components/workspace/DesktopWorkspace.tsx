@@ -5,21 +5,16 @@ import dynamic from 'next/dynamic'
 import { useRouter, useSearchParams } from 'next/navigation'
 import {
   AlertTriangle,
-  BookOpen,
   Brain,
-  ClipboardCheck,
-  FileCheck2,
-  ListChecks,
   Network,
   PenLine,
   ShieldCheck,
-  Sparkles,
 } from 'lucide-react'
 import { WorkspaceLayout } from '@/components/workspace/WorkspaceLayout'
 import { SettingsExtractionStatus, useSettingsExtraction } from '@/components/workspace/SettingsExtractionStatus'
 import { VolumeOutlineBlock } from '@/components/outline/VolumeOutlineBlock'
 import { OutlineEditor, targetKey, type OutlineEditTarget } from '@/components/outline/OutlineEditor'
-import { GeneratePanel, getSelectedStyleId } from '@/components/panels/GeneratePanel'
+import { getSelectedStyleId } from '@/components/panels/GeneratePanel'
 import { RewriteMenu } from '@/components/editor/RewriteMenu'
 import { applyRewriteCandidate } from '@/components/editor/rewriteApplication'
 import { useChapterDraft } from '@/components/editor/useChapterDraft'
@@ -27,7 +22,6 @@ import { ChapterSaveStatus } from '@/components/editor/ChapterSaveStatus'
 import { ChapterDraftSession } from '@/components/editor/chapterDraftSession'
 import { ChapterGeneration, createChapterGeneration } from '@/components/editor/chapterGeneration'
 // PR-WS-QUEUE: background generation queue (任务队列)
-import { TaskQueuePanel } from '@/components/workspace/TaskQueuePanel'
 import { useAsyncTaskQueue } from '@/components/workspace/useAsyncTaskQueue'
 import { WorkspaceSidebar } from '@/components/workspace/WorkspaceSidebar'
 import { WritingHubHeader } from '@/components/workspace/WritingHubHeader'
@@ -39,7 +33,6 @@ const AuthorVolumeOutlineEditor = dynamic(() => import('@/components/outline/Vol
 const ForeshadowPanel = dynamic(() => import('@/components/panels/ForeshadowPanel').then(m => ({ default: m.ForeshadowPanel })), { ssr: false })
 const SettingsPanel = dynamic(() => import('@/components/panels/SettingsPanel').then(m => ({ default: m.SettingsPanel })), { ssr: false })
 const StrandPanel = dynamic(() => import('@/components/panels/StrandPanel').then(m => ({ default: m.StrandPanel })), { ssr: false })
-const WritingGuidePanel = dynamic(() => import('@/components/panels/WritingGuidePanel').then(m => ({ default: m.WritingGuidePanel })), { ssr: false })
 const TokenDashboard = dynamic(() => import('@/components/panels/TokenDashboard').then(m => ({ default: m.TokenDashboard })), { ssr: false })
 const CharacterCardPanel = dynamic(() => import('@/components/panels/CharacterCardPanel').then(m => ({ default: m.CharacterCardPanel })), { ssr: false })
 const CognitionPanel = dynamic(() => import('@/components/panels/CognitionPanel').then(m => ({ default: m.CognitionPanel })), { ssr: false })
@@ -60,8 +53,9 @@ import { GenerationProgressStrip } from '@/components/workspace/GenerationProgre
 import { ChapterSummaryEditor } from '@/components/workspace/ChapterSummaryEditor'
 import { ChapterTargetWordsEditor } from '@/components/workspace/ChapterTargetWordsEditor'
 import { VolumeOutlineCard } from '@/components/workspace/VolumeOutlineCard'
-import { StatusPill, WorkbenchTabButton, WorkbenchCard, DrawerLinkButton } from '@/components/workspace/WorkbenchWidgets'
+import { StatusPill, WorkbenchTabButton } from '@/components/workspace/WorkbenchWidgets'
 import { GraphTab, MemoryTab, ReviewTab } from '@/components/workspace/WorkbenchTabs'
+import { WritingTab } from '@/components/workspace/WritingTab'
 import { describeDraftGate, describeOutlineReadiness, readinessFor, summarizeChapters } from '@/lib/workspaceStatus'
 import { resolveOutlineView } from '@/lib/outlineViewTarget'
 
@@ -1805,71 +1799,35 @@ export default function DesktopWorkspace() {
 
           <div className="flex-1 space-y-3 overflow-y-auto p-3">
             {rightPanelTab === 'write' && (
-              <>
-                <WorkbenchCard title="草稿闸门" icon={FileCheck2}>
-                  <div className="space-y-2 text-xs text-gray-600">
-                    <div className="flex items-center justify-between">
-                      <span>全书大纲</span>
-                      <StatusPill tone={bookOutlineData ? 'green' : 'amber'}>
-                        {bookOutlineData ? '已确认' : '缺失'}
-                      </StatusPill>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span>当前卷大纲</span>
-                      <StatusPill tone={currentVolumeOutline ? 'green' : 'amber'}>
-                        {currentVolumeOutline ? '已接入' : '缺失'}
-                      </StatusPill>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span>本章细纲</span>
-                      <StatusPill tone={currentChapterOutline ? 'green' : 'amber'}>
-                        {currentChapterOutline ? '已接入' : '缺失'}
-                      </StatusPill>
-                    </div>
-                    <p className="rounded-md bg-gray-50 px-2.5 py-2 leading-relaxed">
-                      正文生成只作为草稿流入编辑区；章节链路完整后再进入正式保存和后续审查。
-                    </p>
-                  </div>
-                </WorkbenchCard>
-
-                <WorkbenchCard title="生成设置" icon={Sparkles}>
-                  <GeneratePanel
-                    projectId={currentProject?.id}
-                    selectedChapterId={selectedChapterId}
-                    outlineReadiness={currentReadiness}
-                    outlineReadinessLoading={outlineReadinessLoading}
-                    onGenerate={handleGenerateChapter}
-                    onGenerateOutline={handleGenerateOutline}
-                    onViewOutline={handleViewOutline}
-                  />
-                </WorkbenchCard>
-
-                <WorkbenchCard title="弧进度" icon={ClipboardCheck}>
-                  <DrawerLinkButton label="审读与确认本弧" icon={ClipboardCheck}
-                    hint="核对具体保存稿，记录完成章节与后续方向。" onClick={() => setDrawerPanel('arc')} />
-                </WorkbenchCard>
-
-                {/* PR-WS-QUEUE: background generation tasks */}
-                <WorkbenchCard title="任务队列" icon={ListChecks}>
-                  {queueError && <div className="mb-2 text-xs text-red-700"><p role="alert">{queueError}</p>
-                    <button type="button" onClick={() => void refreshQueue()} className="mt-1 text-blue-800">重新读取后台任务</button></div>}
-                  <TaskQueuePanel
-                    tasks={queueTasks}
-                    cancelUnavailable={queueCancelUnavailable}
-                    onCancel={handleCancelQueueTask}
-                    onRefreshChapter={handleRefreshChapterFromTask}
-                    onReviewVolume={(taskId) => { if (currentProject) {
-                      setOutlineEditorTarget(null)
-                      setVolumeEditorEntry({ projectId: currentProject.id, taskId })
-                      setActiveView('editor')
-                    } }}
-                  />
-                </WorkbenchCard>
-
-                <WorkbenchCard title="写作指南" icon={BookOpen}>
-                  <WritingGuidePanel projectId={urlProjectId} />
-                </WorkbenchCard>
-              </>
+              <WritingTab
+                hasBookOutline={Boolean(bookOutlineData)}
+                hasVolumeOutline={Boolean(currentVolumeOutline)}
+                hasChapterOutline={Boolean(currentChapterOutline)}
+                generatePanel={{
+                  projectId: currentProject?.id,
+                  selectedChapterId,
+                  outlineReadiness: currentReadiness,
+                  outlineReadinessLoading,
+                  onGenerate: handleGenerateChapter,
+                  onGenerateOutline: handleGenerateOutline,
+                  onViewOutline: handleViewOutline,
+                }}
+                taskQueue={{
+                  tasks: queueTasks,
+                  cancelUnavailable: queueCancelUnavailable,
+                  onCancel: handleCancelQueueTask,
+                  onRefreshChapter: handleRefreshChapterFromTask,
+                  onReviewVolume: (taskId) => { if (currentProject) {
+                    setOutlineEditorTarget(null)
+                    setVolumeEditorEntry({ projectId: currentProject.id, taskId })
+                    setActiveView('editor')
+                  } },
+                }}
+                queueError={queueError}
+                onRefreshQueue={refreshQueue}
+                guideProjectId={urlProjectId}
+                onOpenDrawer={setDrawerPanel}
+              />
             )}
 
             {rightPanelTab === 'review' && (
