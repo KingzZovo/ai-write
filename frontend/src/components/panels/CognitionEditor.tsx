@@ -20,23 +20,35 @@ export function CognitionEditor({ projectId, chapterId, currentVersion, disabled
 }) {
   const [detail, setDetail] = useState<CognitionDetail | null>(null)
   const [draft, setDraft] = useState<CognitionDraft | null>(null)
-  const [readError, setReadError] = useState('')
   const [writeError, setWriteError] = useState('')
   const [storageWarning, setStorageWarning] = useState(false)
-  const [selection, setSelection] = useState('')
   const [reload, setReload] = useState(0)
-  const [loading, setLoading] = useState(true)
+  // 读取结果与选中的原句都记下所属的请求键;键一变,loading / readError / selection 自然回到初始值,
+  // 不需要在 effect 里同步重置。
+  const requestKey = `${projectId}\n${chapterId}\n${currentVersion ?? ''}\n${reload}`
+  const [outcome, setOutcome] = useState<{ key: string; error: string } | null>(null)
+  const [picked, setPicked] = useState({ key: '', text: '' })
+  const loading = outcome?.key !== requestKey
+  const readError = outcome?.key === requestKey ? outcome.error : ''
+  const selection = picked.key === requestKey ? picked.text : ''
 
   useEffect(() => {
     let live = true
     const controller = new AbortController()
-    setLoading(true); setReadError(''); setSelection('')
+    // 本地草稿同步读出,读失败时不再请求保存稿;setState 一律放进微任务,effect 体内不同步更新状态。
+    // 保存稿请求仍在 effect 内同步发出,请求时序与改动前一致。
+    let saved: CognitionDraft | null = null
     try {
-      const saved = readCognitionDraft(projectId, chapterId)
-      if (saved) setDraft(saved)
+      saved = readCognitionDraft(projectId, chapterId)
     } catch {
-      setLoading(false); setReadError('本地草稿无法读取，请保留本页并核对已保存的认知记录。')
-      return () => { live = false; controller.abort() }
+      void Promise.resolve().then(() => {
+        if (live) setOutcome({ key: requestKey, error: '本地草稿无法读取，请保留本页并核对已保存的认知记录。' })
+      })
+      return () => { live = false }
+    }
+    if (saved) {
+      const restored = saved
+      void Promise.resolve().then(() => { if (live) setDraft(restored) })
     }
     void apiFetch<CognitionDetail>(`/api/projects/${projectId}/cognition/chapters/${chapterId}?include_source=true`,
       { signal: controller.signal }).then(data => {
@@ -46,13 +58,13 @@ export function CognitionEditor({ projectId, chapterId, currentVersion, disabled
           (data.changes !== null && (!Array.isArray(data.changes) || !data.changes.every(validCognitionChange)))) {
         throw new Error('unavailable edit context')
       }
-      const saved = readCognitionDraft(projectId, chapterId)
-      setDetail(data); setDraft(saved || newCognitionDraft(data)); setLoading(false)
+      const latest = readCognitionDraft(projectId, chapterId)
+      setDetail(data); setDraft(latest || newCognitionDraft(data)); setOutcome({ key: requestKey, error: '' })
     }).catch(() => {
-      if (live) { setLoading(false); setReadError('无法读取完整保存稿或本地草稿。已有输入会保留，请重新读取后核对。') }
+      if (live) setOutcome({ key: requestKey, error: '无法读取完整保存稿或本地草稿。已有输入会保留，请重新读取后核对。' })
     })
     return () => { live = false; controller.abort() }
-  }, [projectId, chapterId, currentVersion, reload])
+  }, [projectId, chapterId, currentVersion, reload, requestKey])
 
   const updateDraft = (next: CognitionDraft) => {
     setDraft(next); setWriteError('')
@@ -107,7 +119,7 @@ export function CognitionEditor({ projectId, chapterId, currentVersion, disabled
         <textarea readOnly rows={10} className={`${fieldClass} leading-7`} value={detail.source_content || ''}
           onSelect={event => {
             const target = event.currentTarget
-            setSelection(target.value.slice(target.selectionStart, target.selectionEnd))
+            setPicked({ key: requestKey, text: target.value.slice(target.selectionStart, target.selectionEnd) })
           }} />
       </label>
       <p className="text-xs text-gray-500">先在正文中选中连续原句，再点条目里的“使用选中的原句”。原句不会自动改写。</p>

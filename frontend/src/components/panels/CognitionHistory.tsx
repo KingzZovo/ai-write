@@ -10,25 +10,29 @@ type Revision = {
   created_at: string; valid: boolean; matches_current_source: boolean; is_current: boolean
   model_snapshot: { changes?: CognitionChange[] | null; status?: string } | null
 }
+type RevisionPage = { revisions: Revision[]; has_more: boolean }
 const buttonClass = 'rounded px-2 py-1 text-blue-700 hover:bg-blue-50 disabled:opacity-40'
 
 export function CognitionHistory({ projectId, chapterId, currentVersion }: {
   projectId: string; chapterId: string; currentVersion: string | null
 }) {
-  const [data, setData] = useState<{ revisions: Revision[]; has_more: boolean } | null>(null)
+  const [outcome, setOutcome] = useState<{ key: string; data?: RevisionPage; error?: string } | null>(null)
   const [page, setPage] = useState(0)
   const [reload, setReload] = useState(0)
-  const [error, setError] = useState('')
+  const requestKey = `${projectId}:${chapterId}:${currentVersion}:${page}:${reload}`
+  // 结果只在与当前请求键一致时有效:键一变,旧结果自动失效,不必在 effect 里同步清空状态。
+  const current = outcome?.key === requestKey ? outcome : null
+  const data = current?.data ?? null
+  const error = current?.error ?? ''
   useEffect(() => {
     let live = true
     const controller = new AbortController()
-    setData(null); setError('')
-    void apiFetch<{ revisions: Revision[]; has_more: boolean }>(
+    void apiFetch<RevisionPage>(
       `/api/projects/${projectId}/cognition/chapters/${chapterId}/revisions?limit=10&offset=${page * 10}`,
-      { signal: controller.signal }).then(result => { if (live) setData(result) })
-      .catch(() => { if (live) setError('无法读取校订历史，请重试。') })
+      { signal: controller.signal }).then(result => { if (live) setOutcome({ key: requestKey, data: result }) })
+      .catch(() => { if (live) setOutcome({ key: requestKey, error: '无法读取校订历史，请重试。' }) })
     return () => { live = false; controller.abort() }
-  }, [projectId, chapterId, currentVersion, page, reload])
+  }, [requestKey, projectId, chapterId, page])
   return <section aria-label="认知校订历史" className="space-y-3 border-t border-gray-200 pt-3">
     <div className="flex items-center justify-between"><h4 className="font-medium">校订历史</h4>
       <button className={buttonClass} onClick={() => setReload(n => n + 1)}>刷新校订历史</button></div>

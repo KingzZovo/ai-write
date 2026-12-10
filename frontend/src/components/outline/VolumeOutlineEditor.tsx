@@ -29,8 +29,6 @@ function VolumeOutlineEntry({ projectId, volumeId, candidateTaskId, onClose, onS
     let active = true
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), 20_000)
-    setError(null)
-    setPreview(null)
     void loadVolumeCandidate(projectId, candidateTaskId, controller.signal)
       .then((value) => { if (active && !controller.signal.aborted) setPreview(value) })
       .catch((cause) => { if (!active) return
@@ -44,7 +42,7 @@ function VolumeOutlineEntry({ projectId, volumeId, candidateTaskId, onClose, onS
     <h2 className="font-semibold">核对卷纲候选</h2>
     {error ? <p role="alert">{error}</p> : <p role="status">正在读取候选及其所属分卷…</p>}
     <div className="flex flex-wrap gap-3">
-      {error && <button type="button" onClick={() => setRevision((value) => value + 1)} className="min-h-10 text-blue-800">重新核对候选</button>}
+      {error && <button type="button" onClick={() => { setError(null); setPreview(null); setRevision((value) => value + 1) }} className="min-h-10 text-blue-800">重新核对候选</button>}
       <button type="button" onClick={onClose} className="min-h-10">返回工作区</button>
     </div>
   </section>

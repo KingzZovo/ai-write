@@ -21,25 +21,29 @@ export function ForeshadowDiscoveryHistory({ projectId, chapterId, refreshToken,
   const [open, setOpen] = useState(false)
   const [page, setPage] = useState(0)
   const [reload, setReload] = useState(0)
-  const [runs, setRuns] = useState<DiscoveryRun[]>([])
-  const [hasMore, setHasMore] = useState(false)
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState('')
+  // 结果带上所属请求键:换章、翻页、刷新都会让键变化,旧结果随之失效,effect 里不必同步清状态。
+  const [outcome, setOutcome] = useState<{ key: string; runs: DiscoveryRun[]; hasMore: boolean; error: string } | null>(null)
+  const requestKey = JSON.stringify([projectId, chapterId, refreshToken, open, page, reload])
+  const settled = outcome?.key === requestKey ? outcome : null
+  const loading = open && !settled
+  const runs = settled?.runs ?? []
+  const hasMore = settled?.hasMore ?? false
+  const error = settled?.error ?? ''
   useEffect(() => {
     if (!open) return
     let active = true
-    setLoading(true); setError(''); setRuns([]); setHasMore(false)
     const chapter = chapterId ? `&chapter_id=${encodeURIComponent(chapterId)}` : ''
     void apiFetch<{ runs: DiscoveryRun[]; has_more: boolean }>(
       `/api/projects/${projectId}/foreshadows/discovery-runs?limit=10&offset=${page * 10}${chapter}`,
     ).then(data => {
       if (!active) return
       if (!Array.isArray(data.runs) || typeof data.has_more !== 'boolean') throw new Error('invalid scan history')
-      setRuns(data.runs); setHasMore(data.has_more)
-    }).catch(() => { if (active) setError('识别历史读取失败，请刷新历史。') })
-      .finally(() => { if (active) setLoading(false) })
+      setOutcome({ key: requestKey, runs: data.runs, hasMore: data.has_more, error: '' })
+    }).catch(() => {
+      if (active) setOutcome({ key: requestKey, runs: [], hasMore: false, error: '识别历史读取失败，请刷新历史。' })
+    })
     return () => { active = false }
-  }, [projectId, chapterId, refreshToken, open, page, reload])
+  }, [requestKey, projectId, chapterId, refreshToken, open, page, reload])
 
   return <div className="space-y-2">
     <button aria-expanded={open} onClick={() => setOpen(value => !value)} className="text-blue-600">

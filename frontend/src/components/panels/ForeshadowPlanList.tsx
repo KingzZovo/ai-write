@@ -19,13 +19,16 @@ function PlanSession({ projectId, refreshVersion }: Props) {
   const [page, setPage] = useState(0)
   const [reload, setReload] = useState(0)
   const [result, setResult] = useState<PlanPage | null>(null)
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState('')
+  // 最近一次已结束的请求:loading / error 都由它与当前请求键比较得出,effect 里不必同步重置状态。
+  const [settled, setSettled] = useState<{ key: string; failed: boolean } | null>(null)
+  const requestKey = `${page}:${refreshVersion}:${reload}`
+  const loading = expanded && settled?.key !== requestKey
+  const error = settled?.key === requestKey && settled.failed
+    ? '大纲计划读取失败，已显示的内容仍保留，请刷新核对。' : ''
 
   useEffect(() => {
     if (!expanded) return
     let cancelled = false
-    setLoading(true); setError('')
     void apiFetch<PlanPage>(`/api/projects/${projectId}/foreshadows/plans?limit=20&offset=${page * 20}`)
       .then(data => {
         if (cancelled) return
@@ -36,15 +39,16 @@ function PlanSession({ projectId, refreshVersion }: Props) {
           throw new Error('invalid plan response')
         }
         setResult(data)
+        setSettled({ key: requestKey, failed: false })
       }).catch(() => {
-        if (!cancelled) setError('大纲计划读取失败，已显示的内容仍保留，请刷新核对。')
-      }).finally(() => { if (!cancelled) setLoading(false) })
+        if (!cancelled) setSettled({ key: requestKey, failed: true })
+      })
     return () => { cancelled = true }
-  }, [expanded, projectId, page, refreshVersion, reload])
+  }, [expanded, projectId, page, requestKey])
 
   const move = (next: number) => { setPage(next); setResult(null) }
   return <section aria-label="大纲伏笔计划" className="space-y-2 border-t border-stone-200 pt-3 text-xs">
-    <button aria-expanded={expanded} onClick={() => setExpanded(value => !value)} className="font-semibold text-stone-700">
+    <button aria-expanded={expanded} onClick={() => { setSettled(null); setExpanded(value => !value) }} className="font-semibold text-stone-700">
       大纲中的伏笔计划 {expanded ? '收起' : '展开'}
     </button>
     {expanded && <>

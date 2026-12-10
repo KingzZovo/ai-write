@@ -9,24 +9,29 @@ export function ArcManuscriptReview({ projectId, chapterId, session, state, onOp
   projectId: string; chapterId: string; session: ArcProgressSession; state: ArcProgressState
   onOpenChapter?: (chapterId: string) => void
 }) {
-  const [manuscript, setManuscript] = useState<ManuscriptSource | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [loading, setLoading] = useState(false)
-  const [read, setRead] = useState(false)
   const [revision, setRevision] = useState(0)
+  // 读取结果和"已读过"勾选都记下它属于哪一次请求;换章或重新读取后键变了,
+  // 旧结果自然失效,不必在 effect 里同步重置状态。
+  const requestKey = `${projectId}\n${chapterId}\n${revision}`
+  const [outcome, setOutcome] = useState<{ key: string; manuscript: ManuscriptSource | null; error: string | null } | null>(null)
+  const [readKey, setReadKey] = useState<string | null>(null)
   const { session: draft, state: draftState } = useChapterDraft(projectId, chapterId)
+
+  const settled = outcome?.key === requestKey ? outcome : null
+  const loading = !settled
+  const manuscript = settled?.manuscript ?? null
+  const error = settled?.error ?? null
+  const read = readKey === requestKey
 
   useEffect(() => {
     let active = true
     const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 20_000)
-    setLoading(true); setRead(false); setManuscript(null); setError(null)
-    readManuscript(projectId, chapterId, controller.signal).then(value => {
-      if (active) setManuscript(value)
-    }).catch(cause => {
-      if (active) setError(cause instanceof Error ? cause.message : '保存稿读取失败。')
-    }).finally(() => { clearTimeout(timer); if (active) setLoading(false) })
+    readManuscript(projectId, chapterId, controller.signal).then(
+      value => ({ manuscript: value, error: null }),
+      cause => ({ manuscript: null, error: cause instanceof Error ? cause.message : '保存稿读取失败。' }),
+    ).then(result => { clearTimeout(timer); if (active) setOutcome({ key: requestKey, ...result }) })
     return () => { active = false; clearTimeout(timer); controller.abort() }
-  }, [projectId, chapterId, revision])
+  }, [projectId, chapterId, requestKey])
 
   const sameDraft = !!manuscript && !!draft?.canGenerate() && draftState?.text === manuscript.content_text &&
     draftState.source?.title === manuscript.title && draftState.source?.content_text === manuscript.content_text
@@ -40,8 +45,8 @@ export function ArcManuscriptReview({ projectId, chapterId, session, state, onOp
     // arrived since the last render. Never confirm a hidden editor draft.
     const current = draft?.getSnapshot()
     if (!draft?.canGenerate() || current?.text !== manuscript.content_text || current.source?.title !== manuscript.title) return
-    try { await session.submit('acknowledge', manuscript); setRead(false) }
-    catch (cause) { setError(cause instanceof Error ? cause.message : '本章确认尚未完成。') }
+    try { await session.submit('acknowledge', manuscript); setReadKey(null) }
+    catch (cause) { setOutcome({ key: requestKey, manuscript, error: cause instanceof Error ? cause.message : '本章确认尚未完成。' }) }
   }
   return <section className="space-y-3 rounded-lg border bg-gray-50 p-3" aria-label="审读本章保存稿">
     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -58,7 +63,7 @@ export function ArcManuscriptReview({ projectId, chapterId, session, state, onOp
       {!sameDraft && <p className="text-amber-800">编辑稿尚未与这份保存稿核对一致。请先处理未保存修改或正在进行的保存，再重新读取。</p>}
       <label className="block">本章进展说明（可选）<textarea aria-label="本章进展说明" value={state.notes[chapterId] ?? ''}
         onChange={event => session.editNote(chapterId, event.target.value)} className="mt-1 min-h-20 w-full rounded border p-2" /></label>
-      <label className="flex min-h-10 items-start gap-2 py-2"><input type="checkbox" checked={read} onChange={event => setRead(event.target.checked)} className="mt-1" />
+      <label className="flex min-h-10 items-start gap-2 py-2"><input type="checkbox" checked={read} onChange={event => setReadKey(event.target.checked ? requestKey : null)} className="mt-1" />
         <span>我已读过这份保存稿，确认本章完成</span></label>
       <div className="flex flex-wrap gap-3">
         <button type="button" onClick={() => void confirm()} disabled={blocked || !sameDraft || !read || !manuscript.content_text.trim()}

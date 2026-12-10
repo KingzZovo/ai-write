@@ -167,8 +167,6 @@ function TaskCandidate({ taskId }: { taskId: string }) {
   useEffect(() => {
     if (!open) return
     let cancelled = false
-    setText(null)
-    setError(false)
     apiFetch<{ result_text?: string; progress_text?: string }>(`/api/generate/async/${encodeURIComponent(taskId)}`)
       .then(result => {
         if (!cancelled) setText(result.result_text || result.progress_text || '')
@@ -177,7 +175,11 @@ function TaskCandidate({ taskId }: { taskId: string }) {
     return () => { cancelled = true }
   }, [open, taskId])
   return (
-    <details className="mt-2" onToggle={event => setOpen(event.currentTarget.open)}>
+    <details className="mt-2" onToggle={event => {
+      const next = event.currentTarget.open
+      if (next) { setText(null); setError(false) }
+      setOpen(next)
+    }}>
       <summary className="cursor-pointer text-amber-800">查看任务候选正文</summary>
       <p className="mt-1 text-[11px] text-gray-500">请对照当前章节复核，再决定是否采用。</p>
       {error ? <p role="alert">候选读取失败，请收起后重新展开。</p>

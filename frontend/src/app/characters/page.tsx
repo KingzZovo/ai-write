@@ -23,8 +23,6 @@ function CharactersProject({ projectId }: { projectId: string }) {
     if (!projectId) return
     const controller = new AbortController()
     let stopped = false
-    setLoading(true)
-    setError('')
     void apiFetch<{ characters: EditableCharacter[] }>(`/api/projects/${projectId}/characters`, { signal: controller.signal })
       .then(data => {
         if (stopped) return
@@ -48,7 +46,7 @@ function CharactersProject({ projectId }: { projectId: string }) {
     </aside>
     <main className="flex-1 overflow-y-auto p-6">
       {error && <div role="alert" className="mb-4 rounded bg-red-50 p-3 text-sm text-red-700">{error}
-        <button onClick={() => setReload(value => value + 1)} className="ml-2 text-blue-600">重试读取</button>
+        <button onClick={() => { setLoading(true); setError(''); setReload(value => value + 1) }} className="ml-2 text-blue-600">重试读取</button>
       </div>}
       {selected ? <div className="max-w-3xl">
         <h1 className="mb-2 text-2xl font-bold">{selected.name}</h1>

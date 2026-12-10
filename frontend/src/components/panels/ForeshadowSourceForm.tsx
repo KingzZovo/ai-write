@@ -188,11 +188,12 @@ function ChapterChooser({ projectId, selectedId, disabled, onChoose }: {
 }) {
   const [input, setInput] = useState(''), [query, setQuery] = useState('')
   const [page, setPage] = useState(0), [reload, setReload] = useState(0)
-  const [result, setResult] = useState<SourceChapterPage | null>(null)
-  const [loading, setLoading] = useState(false), [error, setError] = useState('')
+  const [settled, setSettled] = useState<{ key: string; result: SourceChapterPage | null; error: string } | null>(null)
+  const requestKey = `${projectId}\n${query}\n${page}\n${reload}`
+  const current = settled?.key === requestKey ? settled : null
+  const loading = !current, result = current?.result ?? null, error = current?.error ?? ''
   useEffect(() => {
     let cancelled = false
-    setLoading(true); setError(''); setResult(null)
     const params = new URLSearchParams({ q: query, limit: '30', offset: String(page * 30) })
     void apiFetch<SourceChapterPage>(`/api/projects/${projectId}/foreshadows/source-chapters?${params}`)
       .then(data => {
@@ -200,11 +201,10 @@ function ChapterChooser({ projectId, selectedId, disabled, onChoose }: {
         if (!Array.isArray(data?.chapters) || typeof data.has_more !== 'boolean' ||
             data.chapters.some(chapter => !chapter || typeof chapter.id !== 'string' || typeof chapter.title !== 'string' ||
               !Number.isInteger(chapter.volume_idx) || !Number.isInteger(chapter.chapter_idx))) throw new Error('invalid chapters response')
-        setResult(data)
-      }).catch(() => { if (!cancelled) setError('章节列表读取失败，请重试搜索。') })
-      .finally(() => { if (!cancelled) setLoading(false) })
+        setSettled({ key: requestKey, result: data, error: '' })
+      }).catch(() => { if (!cancelled) setSettled({ key: requestKey, result: null, error: '章节列表读取失败，请重试搜索。' }) })
     return () => { cancelled = true }
-  }, [projectId, query, page, reload])
+  }, [projectId, query, page, requestKey])
   return <div className="space-y-2">
     <form onSubmit={event => { event.preventDefault(); setQuery(input.trim()); setPage(0); setReload(value => value + 1) }} className="flex gap-2">
       <input aria-label="搜索来源章节" placeholder="搜索章名、卷名或章号" value={input} maxLength={100} disabled={disabled} onChange={event => setInput(event.target.value)} className="min-w-0 flex-1 rounded border border-stone-200 px-2 py-1" />
