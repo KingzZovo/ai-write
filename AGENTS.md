@@ -277,6 +277,16 @@ psql ... -c "select v.volume_idx,count(*),min(ch.word_count),max(ch.word_count) 
   这是**有意的失败即停**:`load_index_snapshot` 经 `load_ledger` 要求全书台账就绪,`tests/test_cognition_index_cleanup.py`
   断言台账缺失/pending 时必须抛异常且不删任何向量点,避免把"缺记录"误判成"该清理"。不是缺陷,不要为了消噪音去捕获它;
   缺口补齐后自然消失。
+- 12-10 清理 `character_states` 过期行(隔离库;走项目自己的 `_materialize_entities_to_postgres`,与
+  `character_profile_recovery` 同一入口,不经 HTTP、不伪造 admin 令牌):物化时会删掉键不在当前图快照里的行,
+  存量里有内容摘要已变的旧观测残留。流程:先备份(`backups/ai-write-backup-20261210T005237Z.tar.gz`,
+  `backups/` 已在 `.gitignore`)并存行级快照 → 在事务里干跑并回滚、预测 → 对 `8b084406`、`c20621d7`、`fa709368`
+  真实执行。共删 **163 行**(151 / 5 / 7),与干跑预测逐行一致,全部落在重复组内、没有重复组被删空、
+  只动了 `character_states` 一张表;全库 `character_states` 1262→1099,`characters` 582、`locations` 802 不变。
+  `4e77682e` 干跑预测为 0 行,未执行。此前估算的 302 行与干跑不符,以实测 163 为准。
+- 清理后仍剩 14 个重复组(`c20621d7` 8 组、`4e77682e` 6 组):每组一边是迁移 `a1001959` 之前没有摘要的旧行
+  (`status_digest` 为 NULL)、一边是带摘要的新行。`_character_state_keep_keys` 对每条快照都额外登记
+  `(角色, 起始章, None)` 键,这类旧行是**有意保留**的,不是漏清;不要为了凑零去改这个键。
 
 ---
 
