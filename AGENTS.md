@@ -259,8 +259,10 @@ psql ... -c "select v.volume_idx,count(*),min(ch.word_count),max(ch.word_count) 
 - 日志轮转:`/etc/logrotate.d/aiwrite`(源文件 `backend/scripts/ops/logrotate-aiwrite.conf`)管 5 个 celery 日志和
   `/tmp/aiwrite_api.log`。`copytruncate` 要求写入方以追加模式打开:**只有经 `restart_services.sh` 启动的进程才满足**,
   手工用 `>` 起的进程不要加进配置(核对:`/proc/<pid>/fdinfo/1` 的 flags 含 `02000`)。
-- 2026-12-09 18:44 已用 `restart_services.sh --with-api` 重启 API 与 celery,代码含 `c819908`(角色状态清理修复);
-  六个日志的 flags 均为 `0102001`。重启时旧 recovery 子进程被 SIGTERM,日志里会有一条
+- 2026-12-10 02:03 已用 `restart_services.sh --with-api` 重启 API 与 celery,代码含 `b710f30`(角色状态清理的纯函数重构,
+  在此之前的 12-09 18:44 那次只含 `c819908`);重启前库里无进行中任务、四个 Redis 队列积压为 0,
+  全量离线 5368 passed / 764 skipped / 0 failed;三个上游(`novel-v4flash`、`continuity-probe`、`probe-embedding` 2048 维)
+  经 `POST /api/model-config/endpoints/{id}/test` 验证可用。六个日志的 flags 均为 `0102001`。重启时旧 recovery 子进程被 SIGTERM,日志里会有一条
   `WorkerLostError`,属于停机残留,不是新错误(判断方法:看时间戳是否早于新进程启动时间)。
 - 12-09 已收掉的遗留:原项目 `generation_tasks` 里有 5 条 `running/evaluating/polishing` 僵尸行(空闲 12~15 天),
   `execution_version=0`、无 `execution_id`、无心跳、无 `celery_task_id`——是执行契约出现前的旧行,而 `recovery_due` 只认
