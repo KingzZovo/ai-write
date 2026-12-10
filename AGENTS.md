@@ -264,6 +264,14 @@ psql ... -c "select v.volume_idx,count(*),min(ch.word_count),max(ch.word_count) 
   全量离线 5368 passed / 764 skipped / 0 failed;三个上游(`novel-v4flash`、`continuity-probe`、`probe-embedding` 2048 维)
   经 `POST /api/model-config/endpoints/{id}/test` 验证可用。六个日志的 flags 均为 `0102001`。重启时旧 recovery 子进程被 SIGTERM,日志里会有一条
   `WorkerLostError`,属于停机残留,不是新错误(判断方法:看时间戳是否早于新进程启动时间)。
+- 12-10 补绑 7 个未绑端点的生效任务(`arc_outline_meta` / `arc_outline_batch` / `world_arch_extraction` /
+  `world_arch_merge` / `author_style_merge` / `author_plot_merge` / `author_world_merge`):走 `PUT /api/prompts/{id}`
+  绑到 `novel-v4flash` + `deepseek-v4-flash`,未带 `confirm_mismatch`,推荐校验没有拦;改前状态存档在
+  `/tmp/prompt_assets_unbound_before_20261210.txt`,改后 §5 的自检返回空列表,随后只重启了 celery(重启前无进行中任务、队列积压为 0)。
+  为什么要补:`ModelRouter._get_route` 对没绑端点的任务**不报错**,静默回退到第一个已启用的对话端点,`model_name` 为空时用该端点的
+  `default_model`;回退顺序取决于 `select(LLMEndpoint)` 无 `ORDER BY` 的行顺序,实测第一个是 `continuity-probe`(gemini-3.1-pro),
+  即规划/世界观任务会悄悄改用 gemini。这 7 个任务在 `llm_call_logs` 里一次调用记录都没有、不在写作链上,所以此前没出过事,
+  但下次用弧规划或作者档案时会踩。今后新增 task_type 后务必重跑 §5 的自检。
 - 12-09 已收掉的遗留:原项目 `generation_tasks` 里有 5 条 `running/evaluating/polishing` 僵尸行(空闲 12~15 天),
   `execution_version=0`、无 `execution_id`、无心跳、无 `celery_task_id`——是执行契约出现前的旧行,而 `recovery_due` 只认
   `execution_version == 1` 且有 `execution_id`,所以永远不会被回收,任务队列里却一直显示"进行中"。
